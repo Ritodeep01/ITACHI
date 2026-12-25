@@ -234,8 +234,12 @@ public sealed partial class Assistant(Kernel k)
             case "workspace": return await Workspace(g, text, c, i["which"] is { } wh && Regex.IsMatch(wh, "previous|last|project|प्रोजेक्ट", RegexOptions.IgnoreCase));
             case "settings.open":
             {
-                var exe = Path.Combine(AppContext.BaseDirectory, "ItachiSettings.exe"); if (!File.Exists(exe)) return new("The settings window isn't installed next to me.", Note("The settings window isn't installed next to me.", "warn"));
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false })?.Dispose(); return Say("Settings are open.", "Settings khol di hain.", "सेटिंग्स खुल गई हैं।");
+                var tab = Regex.IsMatch(text, "offline|whisper|speech|recogni", RegexOptions.IgnoreCase) ? "Offline"
+                    : Regex.IsMatch(text, "voice|mic|wake", RegexOptions.IgnoreCase) ? "Voice"
+                    : Regex.IsMatch(text, "permis|allow", RegexOptions.IgnoreCase) ? "Permissions"
+                    : null;
+                var msg = await OpenSettings(tab, c);
+                return msg.StartsWith("Opened") || msg.StartsWith("Brought") ? Say(msg, "Settings khol di hain.", "सेटिंग्स खुल गई हैं।") : new(msg, Note(msg, "warn"));
             }
             case "workspace.set":
             {
@@ -332,6 +336,31 @@ public sealed partial class Assistant(Kernel k)
         var con = k.Db.Query("SELECT id,state FROM connectors", null, x => (Id: x.Str("id"), State: x.Str("state"))); var up = con.Where(x => x.State == "connected").Select(x => x.Id).ToList(); var bad = con.Where(x => x.State == "broken").Select(x => x.Id).ToList();
         var mind = k.Cortex.Available() ? k.Local.Running ? "loaded" : "ready, loads when needed" : "not installed"; var mem = Environment.WorkingSet / 1048576;
         return new(L(g, $"I'm well. {(bad.Count > 0 ? $"{Phrase.List(bad)} needs attention." : up.Count > 0 ? $"{Phrase.List(up)} connected." : "No accounts are connected yet.")}", "Sab theek hai.", "सब ठीक है।"), new("notice", [new Facts([new("Local model", mind), new("Voice", k.Voice == null ? "off" : "on"), new("Accounts", up.Count == 0 ? "none connected" : string.Join(", ", up)), new("Memory in use", $"{mem} MB"), new("Permission mode", k.Guardian.Mode.ToString()), new("Action history", k.Guardian.VerifyLedger() == null ? "intact" : "damaged")])], null, 14));
+    }
+
+    public async Task<string> OpenSettings(string? tab = null, CancellationToken c = default)
+    {
+        if (Desk.All().FirstOrDefault(w => w.Title.Equals("ITACHI settings", StringComparison.OrdinalIgnoreCase) || w.App.Equals("ItachiSettings", StringComparison.OrdinalIgnoreCase)) is { } open)
+        {
+            await Desk.Focus(open.Handle, c);
+            return "Brought ITACHI settings to the front.";
+        }
+        var exe = Path.Combine(AppContext.BaseDirectory, "ItachiSettings.exe");
+        if (!File.Exists(exe)) exe = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "app", "ItachiSettings.exe"));
+        if (!File.Exists(exe)) return "The settings window isn't installed next to me.";
+        var info = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)! };
+        if (!string.IsNullOrWhiteSpace(tab)) info.ArgumentList.Add(tab.Trim());
+        System.Diagnostics.Process.Start(info)?.Dispose();
+        for (int i = 0; i < 20; i++)
+        {
+            await Task.Delay(120, c);
+            if (Desk.All().FirstOrDefault(w => w.Title.Equals("ITACHI settings", StringComparison.OrdinalIgnoreCase)) is { } w)
+            {
+                await Desk.Focus(w.Handle, c);
+                return string.IsNullOrWhiteSpace(tab) ? "Opened ITACHI settings." : $"Opened ITACHI settings ({tab}).";
+            }
+        }
+        return string.IsNullOrWhiteSpace(tab) ? "Opened ITACHI settings." : $"Opened ITACHI settings ({tab}).";
     }
 
     async Task<Reply> Workspace(string g, string text, CancellationToken c, bool previous = false)
