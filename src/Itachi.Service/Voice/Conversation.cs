@@ -56,7 +56,7 @@ public sealed class Conversation : IVoice, IDisposable
     readonly Lock _micGate = new(); // the first opening takes over a second, and the timer must not open it a second time meanwhile
     /// <summary>True if this call changed anything.</summary>
     bool Mic_(bool on) { lock (_micGate) { if (on == _mic.Running) return false; if (on) { _ears ??= Make(); _ears.EnableWake(_wake); _ears.Reset(); _mic.Start(); } else { _mic.Stop(); } } k.Pipe.Broadcast("mic", new { open = _mic.Running }); return true; }
-    Ears Make() { var e = new Ears(k.Settings.Get("voice.denoise", "auto") == "on", (float)k.Settings.Number("voice.pause", .55)); e.Started += Began; e.Paused += Guess; e.Resumed += () => { _early?.Cts.Cancel(); _early = null; }; e.Finished += Ended; e.Woken += Woke; return e; }
+    Ears Make() { Ears.Boost = (float)Math.Clamp(k.Settings.Number("voice.wake.boost", 2.6), 0.5, 5.0); Ears.Sure = (float)Math.Clamp(k.Settings.Number("voice.wake.sure", 0.08), 0.01, 0.5); var e = new Ears(k.Settings.Get("voice.denoise", "auto") == "on", (float)k.Settings.Number("voice.pause", .55)); e.Started += Began; e.Paused += Guess; e.Resumed += () => { _early?.Cts.Cancel(); _early = null; }; e.Finished += Ended; e.Woken += Woke; return e; }
 
     void Listening()
     {
@@ -205,14 +205,14 @@ public sealed class Conversation : IVoice, IDisposable
             if (State == Talk.Speaking || State == Talk.Thinking || _ears?.Hearing == true) _until = DateTime.UtcNow.AddSeconds(Math.Max(5, k.Settings.Number("voice.followup", 8)));
             Reopen(); if (State == Talk.Listening && DateTime.UtcNow > _until) Rest();
             if (_live is { Open: true } l && State is Talk.Off or Talk.Waiting && DateTime.UtcNow > _until.AddSeconds(50)) { _live?.Close(); _live = null; } // a forgotten session would spend the free allowance
-            if (State is Talk.Off or Talk.Waiting) { var idle = TimeSpan.FromMinutes(k.Settings.Number("voice.release", 6)); _asr.Trim(idle); _local.Trim(idle); }
+            if (State is Talk.Off or Talk.Waiting) { var idle = TimeSpan.FromMinutes(k.Settings.Number("voice.release", 15)); _asr.Trim(idle); _local.Trim(idle); }
             if (_live is { Leaving: true } g && State is Talk.Listening && _ears?.Hearing != true) { g.Close(); _ = Task.Run(Live); }
         }
         catch (Exception e) { Log.Error("voice tick", e); }
     }
 
-    /// <summary>Whether a name of mine, or a near spelling of one, is among the first words.</summary>
-    public static bool Called(string heard) => Regex.IsMatch(string.Join(' ', heard.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(4)), @"ITACHI|इताची|(?<!\w)j[aeu]\w*[rvw]\w*s(?!\w)|ज[ाे][\w\p{M}]*[वब][\w\p{M}]*स", RegexOptions.IgnoreCase);
+    /// <summary>Whether "Itachi" (or a near spelling of it) is among the first words.</summary>
+    public static bool Called(string heard) => Regex.IsMatch(string.Join(' ', heard.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(4)), @"ITACHI|इताची|इटाची|इटैची", RegexOptions.IgnoreCase);
 
     // ------------------------------------------------------------ on this PC
 
@@ -221,7 +221,7 @@ public sealed class Conversation : IVoice, IDisposable
         _turn.Cancel(); var cts = _turn = new(); var w = Stopwatch.StartNew(); Set(Talk.Thinking);
         try
         {
-            var h = early is { IsFaulted: false, IsCanceled: false } ? await early : await _asr.Read(audio, cts.Token); Took("recognise", w.Elapsed.TotalMilliseconds); var text = Regex.Replace(h.Text, @"^\s*(hey |ok |okay |hi |हे |सुनो )?((ITACHI|Jarvis|जार्विस|इताची)[,.!?। ]*)+", "", RegexOptions.IgnoreCase).Trim();
+            var h = early is { IsFaulted: false, IsCanceled: false } ? await early : await _asr.Read(audio, cts.Token); Took("recognise", w.Elapsed.TotalMilliseconds); var text = Regex.Replace(h.Text, @"^\s*(hey |ok |okay |hi |हे |सुनो )?((ITACHI|इताची|इटाची|इटैची)[,.!?। ]*)+", "", RegexOptions.IgnoreCase).Trim();
             // The spotter is quick and can be fooled; the recogniser has the whole sentence. If the name isn't in it, nobody called.
             if (_named) { _named = false; if (!Called(h.Text)) { Log.Info("woken by something that wasn't the name; ignored"); Rest(); return; } }
             if (text.Length < 2) { if (h.Text.Length > 0) await Answer("Yes?", "en", w); Set(Talk.Listening); return; }

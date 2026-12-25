@@ -126,7 +126,7 @@ public static class Tools
                 return Act("input.act", new { app, type = n, field = e.Str("field") }, $"Type “{(n.Length > 50 ? n[..50] + "…" : n)}” in {app}", t => k.Hands.Type(n, e.Str("field"), f?.Handle ?? 0, t), c, named: theirs);
             }),
             new("videos_latest", "The newest uploads of one YouTube channel, with links. Use page_open on a link to play it.", Obj(new { channel = S("its name or @handle") }, "channel"), async (e, c) => { var v = await Tube.Newest(k, Need(e, "channel"), c); return v.Count == 0 ? "I can't tell which channel that is. Ask for its @name." : Wrap("YouTube", string.Join("\n", v.Take(8).Select(x => $"{x.Title} | {x.Channel} | {x.At.LocalDateTime:d MMM yyyy}{(x.Short ? " | Short" : "")} | {x.Url}"))); }),
-            new("media", "Control media or video playback (system media and browser players like YouTube/Netflix): play, pause, next, previous, fullscreen, exit_fullscreen, mute, volume_up, volume_down, forward (+10s), back (-10s), captions, theater, miniplayer.", Obj(new { app = S("optional browser/player window name"), @do = new { type = "string", @enum = new[] { "play", "pause", "next", "previous", "fullscreen", "exit_fullscreen", "mute", "volume_up", "volume_down", "forward", "back", "captions", "theater", "miniplayer" } } }, "do"), (e, c) =>
+            new("media", "Control media or video playback (system media and browser players like YouTube/Netflix): play, pause, next, previous, fullscreen, exit_fullscreen, mute, volume_up, volume_down, forward (+10s), back (-10s), speed_up, speed_down, captions, theater, miniplayer.", Obj(new { app = S("optional browser/player window name"), @do = new { type = "string", @enum = new[] { "play", "pause", "next", "previous", "fullscreen", "exit_fullscreen", "mute", "volume_up", "volume_down", "forward", "back", "speed_up", "speed_down", "captions", "theater", "miniplayer" } } }, "do"), (e, c) =>
             {
                 var d = Need(e, "do");
                 var target = e.Str("app") is { Length: > 0 } an ? Desk.Find(an) : (Desk.Working() is { } wk && HandsService.Browser(wk.Handle) ? wk : Desk.All().FirstOrDefault(w => !Desk.Own.Contains(w.Pid) && HandsService.Browser(w.Handle)));
@@ -144,6 +144,8 @@ public static class Tools
                     "volume_down" => "Turn video volume down",
                     "forward" => "Skip forward 10 seconds",
                     "back" => "Skip back 10 seconds",
+                    "speed_up" => "Increase playback speed",
+                    "speed_down" => "Decrease playback speed",
                     "captions" => "Toggle captions",
                     "theater" => "Toggle theater mode",
                     "miniplayer" => "Toggle miniplayer",
@@ -177,12 +179,49 @@ public static class Tools
                         "mute" => "m",
                         "forward" => "l",
                         "back" => "j",
+                        "speed_up" => "shift+period",
+                        "speed_down" => "shift+comma",
                         "captions" => "c",
                         "theater" => "t",
                         "miniplayer" => "i",
                         _ => throw new ArgumentException($"Unknown media action: {d}")
                     };
                     return await k.Hands.Keys(key, bh, t);
+                }, c);
+            }),
+            new("browser", "Control browser tabs, navigation, and zoom: new_tab, next_tab, prev_tab, reopen_tab, reload, back, forward, address_bar, find, zoom_in, zoom_out, zoom_reset.", Obj(new { app = S("optional browser window name"), @do = new { type = "string", @enum = new[] { "new_tab", "next_tab", "prev_tab", "reopen_tab", "reload", "back", "forward", "address_bar", "find", "zoom_in", "zoom_out", "zoom_reset" } } }, "do"), (e, c) =>
+            {
+                var d = Need(e, "do");
+                var target = e.Str("app") is { Length: > 0 } an ? Desk.Find(an) : (Desk.Working() is { } wk && HandsService.Browser(wk.Handle) ? wk : Desk.All().FirstOrDefault(w => !Desk.Own.Contains(w.Pid) && HandsService.Browser(w.Handle)));
+                if (target == null || !HandsService.Browser(target.Handle)) return Task.FromResult("NOT DONE. No open browser window found.");
+                var combo = d switch
+                {
+                    "new_tab" => "ctrl+t",
+                    "next_tab" => "ctrl+tab",
+                    "prev_tab" => "ctrl+shift+tab",
+                    "reopen_tab" => "ctrl+shift+t",
+                    "reload" => "ctrl+r",
+                    "back" => "alt+left",
+                    "forward" => "alt+right",
+                    "address_bar" => "ctrl+l",
+                    "find" => "ctrl+f",
+                    "zoom_in" => "ctrl+plus",
+                    "zoom_out" => "ctrl+minus",
+                    "zoom_reset" => "ctrl+0",
+                    _ => throw new ArgumentException($"Unknown browser action: {d}")
+                };
+                return Act("window.manage", new { app = Desk.Name(target), browser = d }, $"Browser: {d.Replace('_', ' ')}", t => k.Hands.Keys(combo, target.Handle, t), c);
+            }),
+            new("brightness", "Set the laptop screen brightness (0 to 100).", Obj(new { percent = new { type = "integer" } }, "percent"), (e, c) =>
+            {
+                var level = (int)Math.Clamp(e.Num("percent") ?? 50, 0, 100);
+                return Act("volume.set", new { brightness = level }, $"Set brightness to {level}%", async t =>
+                {
+                    var psi = new System.Diagnostics.ProcessStartInfo("powershell.exe") { ArgumentList = { "-NoProfile", "-Command", $"(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods).WmiSetBrightness(1,{level})" }, UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+                    using var p = System.Diagnostics.Process.Start(psi);
+                    if (p == null) return new(false, "Could not start brightness control.");
+                    await p.WaitForExitAsync(t);
+                    return p.ExitCode == 0 ? new(true, $"Brightness set to {level}%.", true) : new(false, "This monitor does not support WMI brightness control.");
                 }, c);
             }),
             new("volume", "Change the PC's volume. Give change to make it louder or quieter, for example -30 when it is too loud, or percent for an exact level.", Obj(new { change = new { type = "integer" }, percent = new { type = "integer" } }), (e, c) => { var was = Sound.Read(); var to = (int)Math.Clamp(e.Num("percent") ?? was.Level + (e.Num("change") ?? throw new ArgumentException("Give change or percent.")), 0, 100); return Act("volume.set", new { to }, $"Set the volume to {to}", _ => Task.FromResult(Sound.Set(to)), c, () => Task.FromResult(Sound.Set(was.Level, was.Muted))); }),

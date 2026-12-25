@@ -72,7 +72,7 @@ public sealed class LiveSession(Secrets secrets, Settings settings, Usage usage,
         {
             while (!c.IsCancellationRequested)
             {
-                if (await Receive(ws, c) is not { } d) { why = new(Why(ws), (ws.CloseStatusDescription ?? "").Contains("quota", StringComparison.OrdinalIgnoreCase)); break; }
+                if (await Receive(ws, c) is not { } d) { var msg = Why(ws); if (msg.Contains("not found", StringComparison.OrdinalIgnoreCase) || msg.Contains("expired", StringComparison.OrdinalIgnoreCase)) memory.Handle = null; why = new(msg, (ws.CloseStatusDescription ?? "").Contains("quota", StringComparison.OrdinalIgnoreCase)); break; }
                 if (d.TryGetProperty("serverContent", out var s))
                 {
                     // An interruption outranks everything in the same message: what follows would be stale speech.

@@ -16,13 +16,15 @@
 
 </div>
 
-> **Custom fork (`v0.9.1`)** based on [techgptoffical/ITACHI](https://github.com/techgptoffical/ITACHI) (MIT licence — see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)).
+> **Custom fork (`v0.9.2`)** based on [techgptoffical/ITACHI](https://github.com/techgptoffical/ITACHI) (MIT licence — see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)).
 >
 > **Enhancements in this build:**
-> - **Itachi-only wake word** (`Jarvis` removed) with **60 token-verified accents & pronunciations** (English, Japanese, Hindi/Bengali, split-word, and greeting prefixes) and tuned sensitivity (`Boost = 2.6`, `Sure = 0.08`).
-> - **Two-stage hybrid wake detection:** fast local `sherpa-onnx` KWS + local Whisper (`large-v3-turbo`) fallback when KWS misses a short phrase.
-> - **Standalone `Right Ctrl` talk hotkey** (replaces `Ctrl+Alt+V`; preserves `Right Ctrl+<key>` chords).
-> - **Browser & YouTube fixes:** `SafeHome()` bare-root URL allowlist, per-turn taint reset (`Run.Turn()`) for live voice sessions, fallback browser launching, and improved window/tab verification.
+> - **Itachi-only hybrid wake word:** `Jarvis` removed; 60 token-verified `Itachi` pronunciations (English, Japanese, Hindi/Bengali, split-word, and greeting prefixes) + local Whisper (`large-v3-turbo`) fallback. Boost, threshold, and Whisper warm timeout are configurable in **Settings → Voice**.
+> - **Seamless Gemini Live recovery:** Clears stale session-resumption handles automatically on expired sessions.
+> - **Standalone `Right Ctrl` talk hotkey:** Replaces `Ctrl+Alt+V`; preserves `Right Ctrl+<key>` chords.
+> - **Full browser & media controls:** `media` (`play`, `pause`, `next`, `previous`, `fullscreen`, `exit_fullscreen`, `mute`, `volume_up`, `volume_down`, `forward`, `back`, `speed_up`, `speed_down`, `captions`, `theater`, `miniplayer`), `browser` (`new_tab`, `next_tab`, `prev_tab`, `reopen_tab`, `reload`, `back`, `forward`, `address_bar`, `find`, `zoom_in`, `zoom_out`, `zoom_reset`), and a **Preferred browser** setting (`Brave` / `Chrome` / `Edge` / `Firefox`).
+> - **Everyday PC utilities & fixes:** `brightness` (0–100%), `settings_open` (with tab jump & window focus), `SafeHome()` bare-root allowlist, per-turn taint reset (`Run.Turn()`), and fallback browser launching.
+> - **Automated GitHub Releases:** Tagging `v*` triggers `.github/workflows/release.yml` to build, test, and publish `ITACHI-Setup-<version>.exe` + `SHA256.txt`.
 
 ITACHI plans your day, remembers what you tell it, explains things with pictures, finds and opens files and apps, can press buttons for you, and shows it all in a glass cockpit over your desktop.
 
@@ -47,7 +49,7 @@ It is free and open source. You bring your own AI: an online service with your o
 
 ## Install
 
-1. Download `ITACHI-Setup-0.9.1.exe` from the [latest release](https://github.com/Ritodeep01/ITACHI/releases/latest) and run it. It needs 64-bit Windows 11, or Windows 10 version 2004 or newer, about 300 MB, and no administrator rights.
+1. Download `ITACHI-Setup-0.9.2.exe` from the [latest release](https://github.com/Ritodeep01/ITACHI/releases/latest) and run it. It needs 64-bit Windows 11, or Windows 10 version 2004 or newer, about 300 MB, and no administrator rights.
 2. Windows may say **"Windows protected your PC"**, because the installer isn't signed with a paid certificate. Compare the file's SHA-256 with the one in `SHA256.txt` on the same page, then choose *More info*, *Run anyway*. If they differ, don't run it.
 
    ```powershell

@@ -178,7 +178,7 @@ public sealed partial class HandsService(IPointer? pointer = null)
     {
         var names = combo.ToLowerInvariant().Split('+', StringSplitOptions.TrimEntries); var h = window != 0 ? window : Win.GetForegroundWindow(); Guard(h);
         if (names.Contains("ctrl") && names.Contains("alt") || names.Contains("win")) return new(false, "I don't press system or approval shortcuts.");
-        var vk = names.Select(n => n switch { "ctrl" => 0x11, "shift" => 0x10, "alt" => 0x12, "enter" => 0x0D, "tab" => 9, "esc" => 0x1B, "space" => 0x20, "backspace" => 8, "delete" => 0x2E, "home" => 0x24, "end" => 0x23, "up" => 0x26, "down" => 0x28, "left" => 0x25, "right" => 0x27, "pageup" => 0x21, "plus" => 0xBB, "minus" => 0xBD, "pagedown" => 0x22, [>= 'a' and <= 'z' or >= '0' and <= '9'] => char.ToUpperInvariant(n[0]), ['f', >= '1' and <= '9'] => 0x6F + (n[1] - '0'), _ => throw new ArgumentException($"I don't know the key “{n}”.") }).Select(v => (ushort)v).ToArray();
+        var vk = names.Select(n => n switch { "ctrl" => 0x11, "shift" => 0x10, "alt" => 0x12, "enter" => 0x0D, "tab" => 9, "esc" => 0x1B, "space" => 0x20, "backspace" => 8, "delete" => 0x2E, "home" => 0x24, "end" => 0x23, "up" => 0x26, "down" => 0x28, "left" => 0x25, "right" => 0x27, "pageup" => 0x21, "pagedown" => 0x22, "plus" => 0xBB, "minus" => 0xBD, "comma" => 0xBC, "period" => 0xBE, "slash" => 0xBF, "f10" => 0x79, "f11" => 0x7A, "f12" => 0x7B, [>= 'a' and <= 'z' or >= '0' and <= '9'] => char.ToUpperInvariant(n[0]), ['f', >= '1' and <= '9'] => 0x6F + (n[1] - '0'), _ => throw new ArgumentException($"I don't know the key “{n}”.") }).Select(v => (ushort)v).ToArray();
         if (window != 0 && !await Desk.Focus(h, c)) return new(false, "I couldn't bring that window to the front.");
         var before = Snapshot(h); var seq = vk.Select(v => Vk(v, false)).Concat(vk.Reverse().Select(v => Vk(v, true))).ToArray(); Win.SendInput((uint)seq.Length, seq, Marshal.SizeOf<Win.INPUT>()); await Task.Delay(250, c);
         return new(true, $"Pressed {combo}.", Snapshot(Win.GetForegroundWindow()) != before, new { combo });
@@ -269,14 +269,27 @@ public sealed partial class HandsService(IPointer? pointer = null)
         return new(true, $"I started {pick.Name}, but no window has appeared yet.", false, new { pick.Id });
     }
 
+    /// <summary>Optional preferred browser ("brave", "chrome", "edge", "firefox"); empty uses Windows' default handler.</summary>
+    public Func<string?>? PreferredBrowser { get; set; }
+
     public async Task<Outcome> Browse(string url, CancellationToken c = default)
     {
         if (!Uri.TryCreate(url.Contains("://") ? url : "https://" + url, UriKind.Absolute, out var u) || u.Scheme is not ("https" or "http")) return new(false, "That isn't a web address I can open.");
         var before = Desk.Front()?.Title;
         var hostKey = (u.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? u.Host[4..] : u.Host).Split('.')[0];
         var launched = false;
-        try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true })?.Dispose(); launched = true; }
-        catch (System.ComponentModel.Win32Exception) { }
+        var pref = PreferredBrowser?.Invoke()?.Trim().ToLowerInvariant();
+        var prefExe = pref switch { "brave" => "brave.exe", "chrome" => "chrome.exe", "edge" => "msedge.exe", "firefox" => "firefox.exe", _ => null };
+        if (prefExe != null)
+        {
+            try { Process.Start(new ProcessStartInfo(prefExe) { ArgumentList = { u.AbsoluteUri }, UseShellExecute = true })?.Dispose(); launched = true; }
+            catch (System.ComponentModel.Win32Exception) { }
+        }
+        if (!launched)
+        {
+            try { Process.Start(new ProcessStartInfo(u.AbsoluteUri) { UseShellExecute = true })?.Dispose(); launched = true; }
+            catch (System.ComponentModel.Win32Exception) { }
+        }
         if (!launched)
         {
             // Fallback: ask Windows shell/Edge/Chrome directly if the default protocol handler refused.
