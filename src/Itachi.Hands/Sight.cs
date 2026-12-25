@@ -139,9 +139,14 @@ public sealed partial class HandsService
     /// <summary>Looks for something, scrolling down part of a screen at a time, so that nothing is passed unseen, until it appears or the page ends.</summary>
     public async Task<(Target? Best, List<Target> Others, int Screens)> Hunt(string said, nint h, int screens, CancellationToken c = default)
     {
-        for (int i = 0, most = (screens * 4 + 2) / 3; ; i++)
+        var scrolled = 0;
+        for (int i = 0, most = Math.Max(0, screens); ; i++)
         {
-            var s = await Look(h, c); var (t, o) = Choose(said, s.Things); if (t != null || o.Count > 0 || i >= most) return (t, o, i);
+            var s = await Look(h, c);
+            // Check the full visible screen (both interactive Things and all visible elements) before any scrolling.
+            var (t, o) = Choose(said, s.Things);
+            if (t == null && o.Count == 0 && s.All.Count > s.Things.Count) (t, o) = Choose(said, s.All);
+            if (t != null || o.Count > 0) return (t, o, i);
             if (i == 0 || !Browser(h))
             {
                 // A control that says it is off, or secret, ends the search: its label must not be pressed as mere pixels.
@@ -149,8 +154,15 @@ public sealed partial class HandsService
                 (t, o) = Choose(said, await Task.Run(() => Words(h, s.Things), c), .74); if (t != null || o.Count > 0) return (t, o, i);
                 try { (t, o) = Choose(said, await Lines(h), .78); if (t != null || o.Count > 0) return (t, o, i); } catch (InvalidOperationException) { }
             }
-            if (await Scroll(true, .6, h, c) is not { Ok: true, Verified: true }) return (null, [], i);
-            for (int b = 0; b < 3 && !_overlap; b++) if (await Scroll(false, .3, h, c) is not { Ok: true, Verified: true }) break; // went too far: nothing seen before is still in view
+            if (i >= most)
+            {
+                // Don't leave the user stranded miles down the page when nothing was found.
+                if (scrolled > 0) await Scroll(false, scrolled * .55, h, c);
+                return (null, [], i);
+            }
+            if (await Scroll(true, .55, h, c) is not { Ok: true, Verified: true }) return (null, [], i);
+            scrolled++;
+            for (int b = 0; b < 3 && !_overlap; b++) if (await Scroll(false, .25, h, c) is not { Ok: true, Verified: true }) break; // went too far: nothing seen before is still in view
         }
     }
 

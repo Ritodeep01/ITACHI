@@ -16,7 +16,7 @@
 
 </div>
 
-> **Custom fork (`v0.9.6`)** based on [techgptoffical/ITACHI](https://github.com/techgptoffical/ITACHI) (MIT licence — see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)).
+> **Custom fork (`v0.9.7`)** based on [techgptoffical/ITACHI](https://github.com/techgptoffical/ITACHI) (MIT licence — see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)).
 >
 > **Enhancements in this build:**
 > - **Itachi-only hybrid wake word:** `Jarvis` removed; 60 token-verified `Itachi` pronunciations (English, Japanese, Hindi/Bengali, split-word, and greeting prefixes) + local Whisper (`large-v3-turbo`) fallback. Boost, threshold, and Whisper warm timeout are configurable in **Settings → Voice**.
@@ -49,7 +49,7 @@ It is free and open source. You bring your own AI: an online service with your o
 
 ## Install
 
-1. Download `ITACHI-Setup-0.9.6.exe` from the [latest release](https://github.com/Ritodeep01/ITACHI/releases/latest) and run it. It needs 64-bit Windows 11, or Windows 10 version 2004 or newer, about 300 MB, and no administrator rights.
+1. Download `ITACHI-Setup-0.9.7.exe` from the [latest release](https://github.com/Ritodeep01/ITACHI/releases/latest) and run it. It needs 64-bit Windows 11, or Windows 10 version 2004 or newer, about 300 MB, and no administrator rights.
 2. Windows may say **"Windows protected your PC"**, because the installer isn't signed with a paid certificate. Compare the file's SHA-256 with the one in `SHA256.txt` on the same page, then choose *More info*, *Run anyway*. If they differ, don't run it.
 
    ```powershell
