@@ -166,8 +166,8 @@ public static class Tools
             {
                 var f = Where(e); if (f == null && e.Str("app") is { Length: > 0 }) return Absent(e); if (Down(f) is { } no) return no; var app = f == null ? "" : Desk.Name(f); var n = e.Str("name") ?? ""; if (e.Num("number") == null && n.Length == 0) throw new ArgumentException("Give number or name.");
                 if (e.Num("number") is { } at) { if (await Task.Run(() => k.Hands.Numbered((int)at), c) is { } one) return await PressIt(one, Desk.Name(Desk.Of(one.Window)), c); if (n.Length == 0) return "That number no longer matches the screen. Call screen_look again and use the new number."; }
-                // Something weighty is asked about before anything is touched, whether or not it is in view.
-                if (f == null || Onscreen.Risky(n, "button")) return await Act("input.act", new { app, press = n }, $"Press “{n}” in {app}", t => k.Hands.Press(n, f?.Handle ?? 0, t), c);
+                // Something weighty is asked about before anything is touched, unless the owner explicitly named a non-grave button (e.g. Subscribe, Like, Join).
+                if (f == null || Onscreen.Risky(n, "button")) return await Act("input.act", new { app, press = n }, $"Press “{n}” in {app}", t => k.Hands.Press(n, f?.Handle ?? 0, t), c, named: f != null && !Onscreen.Grave(n, "button") && Asked(n, "button"));
                 if (Desk.Front()?.Handle != f.Handle) await Desk.Focus(f.Handle, c); var (t, others, _) = await k.Hands.Hunt(n, f.Handle, 8, c); if (t != null) return await PressIt(t, app, c); run.Tainted = run.Private = true;
                 return others.Count > 1 ? "Several things fit, so ask which one, or call screen_look and use a number: " + string.Join(" | ", others.Take(5).Select(o => o.Name)) : $"NOT DONE. I looked and scrolled, and can't see “{n}” in {app}. Call screen_look to see what is there.";
             }),
