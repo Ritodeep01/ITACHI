@@ -129,6 +129,12 @@ public sealed class Whisper(Settings settings) : IDisposable
         if (l is not ("en" or "english" or "hi" or "hindi")) (t, l) = await Once(s, "hi", c);
         _used = Environment.TickCount64; return new(Tidy(t), l.StartsWith("hi") ? "hi" : "en", w.Elapsed.TotalMilliseconds);
     }
+    /// <summary>Fast single-pass wake-word check (skips auto language detection and second Hindi pass).</summary>
+    public async Task<Heard> Wake(float[] s, CancellationToken c = default)
+    {
+        var w = Stopwatch.StartNew(); await Ready(c); var (t, _) = await Once(s, "en", c);
+        _used = Environment.TickCount64; return new(Tidy(t), "en", w.Elapsed.TotalMilliseconds);
+    }
     /// <summary>What was said and when, for subtitles.</summary>
     public async Task<List<Itachi.Service.Line>> Timed(float[] s, CancellationToken c = default)
     {

@@ -92,8 +92,13 @@ public sealed class Conversation : IVoice, IDisposable
         if (!_mic.Echo && !k.Settings.Flag("voice.headphones") && _out.Level > .02f) return;
         var w = Stopwatch.StartNew(); Hush(); Took("interrupt", w.Elapsed.TotalMilliseconds); Set(Talk.Listening); _until = DateTime.UtcNow.AddSeconds(9);
     }
-    /// <summary>Starts recognising at the first short gap. If the sentence goes on, the guess is thrown away; if not, the wait was free.</summary>
-    void Guess(float[] s) { if (_live?.Open == true || State != Talk.Listening) return; var c = new CancellationTokenSource(); _early = (c, _asr.Read(s, c.Token)); _ = _early.Value.Text.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); }
+    /// <summary>Starts recognising at the first short gap. While waiting, runs fast Stage-2 wake check immediately.</summary>
+    void Guess(float[] s)
+    {
+        if (State == Talk.Waiting && _wake && Whisper.Installed) { _ = Task.Run(() => WakeCheck(s)); return; }
+        if (_live?.Open == true || State != Talk.Listening) return;
+        var c = new CancellationTokenSource(); _early = (c, _asr.Read(s, c.Token)); _ = _early.Value.Text.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+    }
     (CancellationTokenSource Cts, Task<Heard> Text)? _early;
 
     void Ended(float[] s)
@@ -102,7 +107,7 @@ public sealed class Conversation : IVoice, IDisposable
         if (_live?.Open == true || State is not (Talk.Listening or Talk.Thinking)) { _early = null; return; } var g = _early; _early = null; _ = Task.Run(() => Turn(s, g?.Text));
     }
 
-    /// <summary>Stage-2 local wake check: if the fast KWS missed "Itachi", verify short speech clips with local Whisper.</summary>
+    /// <summary>Stage-2 local wake check: fast single-pass Whisper check on short speech clips.</summary>
     async Task WakeCheck(float[] s)
     {
         if (s.Length < Mic.Rate * 2 / 10 || s.Length > Mic.Rate * 6) return;
@@ -113,7 +118,7 @@ public sealed class Conversation : IVoice, IDisposable
         if (Interlocked.CompareExchange(ref _checkingWake, 1, 0) != 0) return;
         try
         {
-            var h = await _asr.Read(s);
+            var h = await _asr.Wake(s);
             if (State != Talk.Waiting || !_wake || DateTime.UtcNow - _wokeAt < TimeSpan.FromSeconds(2)) return;
             if (Regex.IsMatch(h.Text, @"\bITACHI\b", RegexOptions.IgnoreCase))
             {

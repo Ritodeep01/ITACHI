@@ -99,11 +99,21 @@ public static class Tools
             new("web_read", "Read the text of one public web page.", Obj(new { url = S("full address") }, "url"), async (e, c) => run.MayVisit(Need(e, "url")) ? Wrap(Need(e, "url"), Web.Plain(await Web.Text(Need(e, "url"), c: c))) : "I only read addresses that you or a source gave exactly, because a composed one could carry private information out."),
             new("app_open", "Open a program on this PC, or bring it to the front.", Obj(new { app = S("its name") }, "app"), async (e, c) => { var x = Need(e, "app"); if (x.Contains("itachi", StringComparison.OrdinalIgnoreCase) && x.Contains("setting", StringComparison.OrdinalIgnoreCase)) return await k.Assistant.OpenSettings(null, c); var r = await Act("app.launch", new { app = x }, $"Open {x}", t => k.Hands.Open(x, t), c); if (Desk.Find(x) is { } w) run.On(w.Handle); return r; }),
             new("settings_open", "Open ITACHI's own Settings window, optionally to a specific tab (Start, You, AI, Offline, Voice, Connections, Permissions, Memory, Day, Behaviour, History, Usage, About).", Obj(new { tab = S("optional tab name, e.g. Offline, Voice, AI, Permissions") }), (e, c) => k.Assistant.OpenSettings(e.Str("tab"), c)),
-            new("sharingan", "Switch ITACHI between Sharingan (advanced / deep focus) mode and normal mode reliably. Use on=true for Sharingan mode, on=false for normal mode.", Obj(new { on = new { type = "boolean" } }, "on"), (e, _) =>
+            new("sharingan", "Switch ITACHI between Sharingan (advanced / deep focus) mode and normal mode reliably. Use on=true for Sharingan mode, on=false for normal mode. Wait for this tool to return before speaking so the full transformation sound effect plays clearly without being ducked.", Obj(new { on = new { type = "boolean" } }, "on"), async (e, c) =>
             {
                 var on = e.GetProperty("on").GetBoolean();
                 k.Assistant.Eye(on);
-                return Task.FromResult(on ? "Sharingan mode is active." : "Back to normal mode.");
+                // Let the full transformation cue play untouched before voice feedback (advanced.wav = 6.64s, relax.wav = 2.01s).
+                if (!k.Settings.Flag("mute")) await Task.Delay(on ? 6700 : 2100, c);
+                return on ? "Sharingan mode is active." : "Back to normal mode.";
+            }),
+            new("overlay_close", "Close or dismiss ITACHI's own on-screen visual representation, research, knowledge, answer, guide, system, today, or task overlay windows.", Obj(new { which = new { type = "string", @enum = new[] { "all", "last", "research", "knowledge", "guide", "system", "today", "task", "answer" } } }), (e, _) =>
+            {
+                var which = (e.Str("which") ?? "all").ToLowerInvariant();
+                if (which == "all") { k.Pipe.Broadcast("clear"); k.Pipe.Broadcast("panels", new { op = "clear.all" }); return Task.FromResult("Closed all overlay windows."); }
+                if (which == "last") { k.Pipe.Broadcast("panels", new { op = "close.last" }); return Task.FromResult("Closed the last overlay window."); }
+                k.Pipe.Broadcast("panels", new { op = "shut." + which });
+                return Task.FromResult($"Closed the {which} window.");
             }),
             new("settings_get", "Read ITACHI's own non-secret settings (such as browser.preferred, voice.wake, voice.wake.boost, voice.wake.sure, eye, autonomy, volume.voice, mute, city, about, humour, discipline, profile).", Obj(new { key = S("optional specific key; omit to list all") }), (e, _) =>
             {
@@ -280,7 +290,7 @@ public static class Tools
                 return Act("task.write", new { at = w.At, what }, $"Remind you: {what}", _ => { made = k.Reminders.Add(w.At, what, "note", lang); return Task.FromResult(new Outcome(true, $"Reminder set for {Phrase.Clock(w.At)} {Phrase.Day(w.At, k.Clock.Now)}.", true)); }, c, () => { k.Reminders.Cancel(made!.Id); return Task.FromResult(new Outcome(true, "")); });
             }),
             new("weather", "Today's and the next two days' weather for a place.", Obj(new { place = S("city; leave out for the owner's own") }), async (e, c) => { var p = e.Str("place") ?? k.Settings.Get("city"); if (string.IsNullOrWhiteSpace(p)) return "The owner's city isn't known. Ask for it."; var w = await Sky.Look(p, c); return w == null ? "No such place found." : $"{w.Place} now {w.Temp:0}°C, {Sky.Words(w.Code)}, humidity {w.Humidity}%. " + string.Join(" ", w.Days.Select((d, i) => $"{(i == 0 ? "Today" : i == 1 ? "Tomorrow" : "The day after")}: {d.Min:0} to {d.Max:0}°C, {Sky.Words(d.Code)}, {d.Rain}% chance of rain.")); }),
-            new("show", "Put a comparison or a list of facts on screen while you speak. Only values you got from tools or the owner.", Obj(new { title = S("heading"), columns = new { type = "array", items = new { type = "string" } }, rows = new { type = "array", items = new { type = "array", items = new { type = "string" } } }, source = S("where the values come from") }, "title", "columns", "rows"), (e, _) =>
+            new("show", "Put a polished, well-structured visual comparison table or key-facts card on screen while you speak. Refine the data: use crisp headings, exact units/percentages/dates, 3-5 tight columns and 4-8 high-signal rows (or clean label/value pairs), and cite the source. Only include values verified from tools or the owner.", Obj(new { title = S("clear, concise heading"), columns = new { type = "array", items = new { type = "string" } }, rows = new { type = "array", items = new { type = "array", items = new { type = "string" } } }, source = S("where the values come from") }, "title", "columns", "rows"), (e, _) =>
             {
                 var cols = e.GetProperty("columns").EnumerateArray().Select(x => x.ToString()).ToArray(); var rows = e.GetProperty("rows").EnumerateArray().Select(r => r.EnumerateArray().Select(x => x.ToString()).ToArray()).ToArray(); Part body = cols.Length == 2 ? new Facts([.. rows.Select(r => new FactItem(r[0], r[1]))]) : new Comparison(cols, rows);
                 show(new Scene("research", [new Headline(Need(e, "title")), body], e.Str("source"), 30).Checked(Paths.In("media"))); return Task.FromResult("It will appear with your answer.");
