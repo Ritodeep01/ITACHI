@@ -184,6 +184,29 @@ public sealed partial class HandsService(IPointer? pointer = null)
         return new(true, $"Pressed {combo}.", Snapshot(Win.GetForegroundWindow()) != before, new { combo });
     }
 
+    /// <summary>Drags the mouse smoothly from (x1,y1) to (x2,y2) in screen coordinates and checks whether the screen changed.</summary>
+    public async Task<Outcome> Drag(int x1, int y1, int x2, int y2, nint window = 0, CancellationToken c = default)
+    {
+        var h = window != 0 ? window : Win.GetForegroundWindow(); Guard(h);
+        if (window != 0 && !await Desk.Focus(h, c)) return new(false, "I couldn't bring that window to the front.");
+        int vx = Win.GetSystemMetrics(76), vy = Win.GetSystemMetrics(77), vw = Math.Max(1, Win.GetSystemMetrics(78)), vh = Math.Max(1, Win.GetSystemMetrics(79));
+        Win.INPUT At(int x, int y, uint f) => new() { Type = 0, M = new Win.MOUSEINPUT { X = (int)(((x - vx) * 65536L + vw / 2) / vw), Y = (int)(((y - vy) * 65536L + vh / 2) / vh), Flags = f } };
+        var before = Snapshot(h);
+        Win.GetCursorPos(out var home);
+        Win.SendInput(2, [At(x1, y1, 0xC001), At(x1, y1, 0x0002)], Marshal.SizeOf<Win.INPUT>());
+        for (int i = 1; i <= 8; i++)
+        {
+            await Task.Delay(25, c);
+            int nx = x1 + (x2 - x1) * i / 8, ny = y1 + (y2 - y1) * i / 8;
+            Win.SendInput(1, [At(nx, ny, 0xC001)], Marshal.SizeOf<Win.INPUT>());
+        }
+        Win.SendInput(1, [At(x2, y2, 0x0004)], Marshal.SizeOf<Win.INPUT>());
+        await Task.Delay(120, c);
+        Win.SetCursorPos(home.X, home.Y);
+        var changed = Snapshot(h) != before;
+        return new(true, changed ? $"Dragged from ({x1},{y1}) to ({x2},{y2})." : $"Dragged from ({x1},{y1}) to ({x2},{y2}), but no visible change was detected.", changed, new { x1, y1, x2, y2 });
+    }
+
     static Win.INPUT Uni(char ch, bool up) => new() { Type = 1, K = new() { Scan = ch, Flags = 4u | (up ? 2u : 0) } };
     static Win.INPUT Vk(ushort v, bool up) => new() { Type = 1, K = new() { Vk = v, Flags = (up ? 2u : 0) | (v is >= 0x21 and <= 0x2E ? 1u : 0) } };
     static string? Value(IUIAutomationElement e)

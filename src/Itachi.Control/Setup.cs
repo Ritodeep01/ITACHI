@@ -108,9 +108,17 @@ sealed partial class Window_
     }
     string? _sure;
 
-    Task About()
+    async Task About()
     {
         Put(Row("ITACHI", "A personal assistant for Windows. Free and open source under the MIT licence.", Text(typeof(Window_).Assembly.GetName().Version!.ToString(3), 16, Mist)), Row("Your data", "Memory, tasks, keys and logs. It stays on this PC.", Do("Open the folder", () => { Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { Paths.Data }, UseShellExecute = false })?.Dispose(); return Task.CompletedTask; })), Row("Connecting accounts", "Google, GitHub, your phone.", Do("Open the guide", () => { Guide("INTEGRATIONS.md"); return Task.CompletedTask; })), Row("Security", "What I may do, and what leaves this PC.", Do("Open the guide", () => { Guide("SECURITY.md"); return Task.CompletedTask; })), Row("Licences", "The other people's work I'm built on.", Do("Open the list", () => { Guide("THIRD_PARTY_LICENSES.md"); return Task.CompletedTask; })));
-        Put(Text("This is a fan-named project. It is not connected with, or approved by, the makers of any anime, film or game.", 15, Mist).Gap(t: 24)); return Task.CompletedTask;
+        Put(Head("Readiness"));
+        try
+        {
+            var doc = await Call("doctor");
+            foreach (var c in doc.GetProperty("checks").EnumerateArray())
+                Put(Row(c.Str("name")!, c.Str("detail"), Text(c.Bool("ok") == true ? "Ready" : "Check", 16, c.Bool("ok") == true ? Good : Amber)));
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or TimeoutException) { Put(Text("Could not read readiness status right now.", 15, Mist)); }
+        Put(Text("This is a fan-named project. It is not connected with, or approved by, the makers of any anime, film or game.", 15, Mist).Gap(t: 24));
     }
 }

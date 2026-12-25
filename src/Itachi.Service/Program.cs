@@ -73,6 +73,31 @@ public sealed class Host : IDisposable
         k.On("agent.tools", _ => Task.FromResult<object?>(Tools.Agents(k).Select(t => new { name = t.Name, description = t.What, inputSchema = t.Parameters })));
         k.On("agent.call", async a => { var t = Tools.Agents(k).FirstOrDefault(x => x.Name == a.Str("name")) ?? throw new KeyNotFoundException("That isn't offered."); k.Events.Publish("agent.call", new { tool = t.Name }, Origin.Model, "mcp"); try { return new { text = await t.Run(a.GetProperty("args"), k.Guardian.Stop), failed = false }; } catch (Exception e) when (e is ArgumentException or KeyNotFoundException or InvalidOperationException) { return new { text = e.Message, failed = true }; } });
         k.On("workflows", _ => Task.FromResult<object?>(k.Workflows.All())); k.On("workflows.forget", a => Task.FromResult<object?>(new { ok = k.Workflows.Forget(a.Str("name")!) }));
+        k.On("doctor", _ =>
+        {
+            var checks = new[]
+            {
+                new { name = "Core", ok = !k.Guardian.Halted, detail = k.Guardian.Halted ? "Emergency stop is active." : $"Running ({Environment.WorkingSet / 1048576} MB RAM, {k.Guardian.Mode} mode)." },
+                new { name = "Gemini key", ok = k.Secrets.Has("gemini"), detail = k.Secrets.Has("gemini") ? "Configured (DPAPI encrypted)." : "Missing — add in Settings > AI." },
+                new { name = "Wake word", ok = k.Settings.Flag("voice.wake"), detail = k.Settings.Flag("voice.wake") ? $"On (Itachi-only, boost {k.Settings.Number("voice.wake.boost", 2.8):0.0}, sure {k.Settings.Number("voice.wake.sure", 0.07):0.00})." : "Off — press Right Ctrl to talk." },
+                new { name = "Local Whisper", ok = Itachi.Voice.Whisper.Installed, detail = Itachi.Voice.Whisper.Installed ? "Installed (fast wake fallback ready)." : "Not installed — download in Settings > Offline." },
+                new { name = "History integrity", ok = k.Guardian.VerifyLedger() == null, detail = k.Guardian.VerifyLedger() == null ? "Hash chain verified intact." : "Ledger verification mismatch." },
+                new { name = "Emergency hotkey", ok = _keys?.Ready == true, detail = _keys?.Ready == true ? "Ctrl+Alt+End registered." : "Not registered." },
+                new { name = "Preferred browser", ok = true, detail = k.Settings.Get("browser.preferred", "") is { Length: > 0 } b ? b : "Windows default" },
+                new { name = "Talk hotkey", ok = true, detail = "Right Ctrl (ignores Right Ctrl+<key> chords)." },
+                new { name = "MCP access", ok = true, detail = k.Settings.Flag("mcp") ? "Enabled (itachi-cli mcp)." : "Disabled." },
+                new { name = "Pending approvals", ok = k.Guardian.Pending().Count == 0, detail = $"{k.Guardian.Pending().Count} waiting." }
+            };
+            var snap = new { version = typeof(Host).Assembly.GetName().Version?.ToString(3) ?? "0.10.0", at = k.Clock.Now, ok = checks.All(c => c.ok), checks };
+            try { File.WriteAllText(Path.Combine(Paths.Data, "readiness.json"), Json.Write(snap)); } catch (IOException) { }
+            return Task.FromResult<object?>(snap);
+        });
+        k.On("replay", a =>
+        {
+            var limit = (int)Math.Clamp(a.Num("limit") ?? 20, 1, 100);
+            var rows = k.Guardian.History(limit).Select(e => new { seq = e.Seq, at = e.At, phase = e.Phase, capability = e.Capability, origin = e.Origin, objective = e.Objective }).ToList();
+            return Task.FromResult<object?>(rows);
+        });
         k.On("phone.pair", a => Task.FromResult<object?>(k.Connectors.Get<Phone>().Pair(a.Str("url") ?? ""))); k.On("phone.unpair", async _ => { await k.Connectors.Get<Phone>().Unpair(_stop.Token); return new { ok = true }; });
         k.On("cut.silence", async a => { var f = a.Str("file")!; return await k.Guardian.Run(new("media.process", new { file = f }, Origin.Owner, "command", "Remove silence"), $"Remove silence from a copy of {Path.GetFileName(f)}", c => Media.CutSilence(f, pause: a.Num("pause") ?? .7, c: c)); });
     }
