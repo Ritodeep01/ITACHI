@@ -194,12 +194,15 @@ public static class Tools
                 return Act("input.act", new { app, type = n, field = e.Str("field") }, $"Type “{(n.Length > 50 ? n[..50] + "…" : n)}” in {app}", t => k.Hands.Type(n, e.Str("field"), f?.Handle ?? 0, t), c, named: theirs);
             }),
             new("videos_latest", "The newest uploads of one YouTube channel, with links. Use page_open on a link to play it.", Obj(new { channel = S("its name or @handle") }, "channel"), async (e, c) => { var v = await Tube.Newest(k, Need(e, "channel"), c); return v.Count == 0 ? "I can't tell which channel that is. Ask for its @name." : Wrap("YouTube", string.Join("\n", v.Take(8).Select(x => $"{x.Title} | {x.Channel} | {x.At.LocalDateTime:d MMM yyyy}{(x.Short ? " | Short" : "")} | {x.Url}"))); }),
-            new("media", "Control media or video playback (system media and browser players like YouTube/Netflix): play, pause, next, previous, fullscreen, exit_fullscreen, mute, volume_up, volume_down, forward (+10s), back (-10s), speed_up, speed_down, captions, theater, miniplayer.", Obj(new { app = S("optional browser/player window name"), @do = new { type = "string", @enum = new[] { "play", "pause", "next", "previous", "fullscreen", "exit_fullscreen", "mute", "volume_up", "volume_down", "forward", "back", "speed_up", "speed_down", "captions", "theater", "miniplayer" } } }, "do"), (e, c) =>
+            new("media", "Control media or video playback (system media and browser players like YouTube/Netflix): play, pause, next, previous, fullscreen, exit_fullscreen, mute, volume_up, volume_down, forward (use seconds, e.g. 30 for +30s in ONE call), back (use seconds, e.g. 30 for -30s in ONE call), speed_up, speed_down, captions, theater, miniplayer.", Obj(new { app = S("optional browser/player window name"), @do = new { type = "string", @enum = new[] { "play", "pause", "next", "previous", "fullscreen", "exit_fullscreen", "mute", "volume_up", "volume_down", "forward", "back", "speed_up", "speed_down", "captions", "theater", "miniplayer" } }, seconds = new { type = "integer", description = "for forward/back: total seconds to skip in one call (default 10, max 300)" }, steps = new { type = "integer", description = "for volume_up/volume_down: number of key steps in one call (default 2, max 10)" } }, "do"), (e, c) =>
             {
                 var d = Need(e, "do");
+                var secs = (int)Math.Clamp(e.Num("seconds") ?? 10, 5, 300);
+                var skipCount = Math.Max(1, (int)Math.Round(secs / 10.0));
+                var volSteps = (int)Math.Clamp(e.Num("steps") ?? 2, 1, 10);
                 var target = e.Str("app") is { Length: > 0 } an ? Desk.Find(an) : (Desk.Working() is { } wk && HandsService.Browser(wk.Handle) ? wk : Desk.All().FirstOrDefault(w => !Desk.Own.Contains(w.Pid) && HandsService.Browser(w.Handle)));
                 nint bh = target != null && HandsService.Browser(target.Handle) ? target.Handle : 0;
-                return Act("media.pause", new { d, app = target != null ? Desk.Name(target) : null }, d switch
+                return Act("media.pause", new { d, app = target != null ? Desk.Name(target) : null, seconds = d is "forward" or "back" ? secs : (int?)null }, d switch
                 {
                     "play" => "Resume playback",
                     "pause" => "Pause playback",
@@ -210,8 +213,8 @@ public static class Tools
                     "mute" => "Toggle mute",
                     "volume_up" => "Turn video volume up",
                     "volume_down" => "Turn video volume down",
-                    "forward" => "Skip forward 10 seconds",
-                    "back" => "Skip back 10 seconds",
+                    "forward" => $"Skip forward {skipCount * 10} seconds",
+                    "back" => $"Skip back {skipCount * 10} seconds",
                     "speed_up" => "Increase playback speed",
                     "speed_down" => "Decrease playback speed",
                     "captions" => "Toggle captions",
@@ -235,18 +238,28 @@ public static class Tools
                     if (d is "volume_up" or "volume_down" && bh == 0)
                     {
                         var was = Sound.Read();
-                        return Sound.Set(Math.Clamp(was.Level + (d == "volume_up" ? 10 : -10), 0, 100));
+                        return Sound.Set(Math.Clamp(was.Level + (d == "volume_up" ? volSteps * 5 : -volSteps * 5), 0, 100));
                     }
                     if (bh == 0) return new(false, "No open browser window found to control.");
-                    if (d == "volume_up") { await k.Hands.Keys("up", bh, t); return await k.Hands.Keys("up", bh, t); }
-                    if (d == "volume_down") { await k.Hands.Keys("down", bh, t); return await k.Hands.Keys("down", bh, t); }
+                    if (d is "volume_up" or "volume_down")
+                    {
+                        var kName = d == "volume_up" ? "up" : "down";
+                        Outcome last = new(false, "");
+                        for (int i = 0; i < volSteps; i++) last = await k.Hands.Keys(kName, bh, t);
+                        return new(true, d == "volume_up" ? "Volume turned up." : "Volume turned down.", last.Verified);
+                    }
+                    if (d is "forward" or "back")
+                    {
+                        var kName = d == "forward" ? "l" : "j";
+                        Outcome last = new(false, "");
+                        for (int i = 0; i < skipCount; i++) last = await k.Hands.Keys(kName, bh, t);
+                        return new(true, $"Skipped {(d == "forward" ? "forward" : "back")} {skipCount * 10} seconds.", last.Verified);
+                    }
                     var key = d switch
                     {
                         "fullscreen" => "f",
                         "exit_fullscreen" => "esc",
                         "mute" => "m",
-                        "forward" => "l",
-                        "back" => "j",
                         "speed_up" => "shift+period",
                         "speed_down" => "shift+comma",
                         "captions" => "c",

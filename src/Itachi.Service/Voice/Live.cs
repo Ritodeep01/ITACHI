@@ -82,7 +82,7 @@ public sealed class LiveSession(Secrets secrets, Settings settings, Usage usage,
                     if (s.TryGetProperty("modelTurn", out var mt) && mt.TryGetProperty("parts", out var ps)) foreach (var p in ps.EnumerateArray()) if (p.TryGetProperty("inlineData", out var id) && id.Str("data") is { } raw) { var bytes = Convert.FromBase64String(raw); _bytesOut += bytes.Length; var f = new float[bytes.Length / 2]; for (int i = 0; i < f.Length; i++) f[i] = BitConverter.ToInt16(bytes, i * 2) / 32768f; Audio?.Invoke(f); }
                     if (s.Bool("turnComplete") == true) TurnDone?.Invoke();
                 }
-                if (d.TryGetProperty("toolCall", out var tc) && tc.TryGetProperty("functionCalls", out var calls)) foreach (var f in calls.EnumerateArray()) _ = Answer(f.Clone());
+                if (d.TryGetProperty("toolCall", out var tc) && tc.TryGetProperty("functionCalls", out var calls)) _ = AnswerBatch([.. calls.EnumerateArray().Select(x => x.Clone())]);
                 if (d.TryGetProperty("toolCallCancellation", out var x) && x.TryGetProperty("ids", out var ids)) foreach (var i in ids.EnumerateArray()) lock (_calls) if (_calls.TryGetValue(i.GetString()!, out var cts)) cts.Cancel();
                 if (d.TryGetProperty("sessionResumptionUpdate", out var u) && u.Bool("resumable") != false && u.Str("newHandle") is { Length: > 0 } h) { memory.Handle = h; memory.Model = model; memory.At = DateTime.UtcNow; }
                 if (d.TryGetProperty("goAway", out _)) _leaving = true;
@@ -95,11 +95,18 @@ public sealed class LiveSession(Secrets secrets, Settings settings, Usage usage,
     /// <summary>The server has announced it will close; the next quiet moment is the time to reconnect.</summary>
     public bool Leaving => _leaving; public bool CanResume => memory.For(model) != null;
 
-    async Task Answer(JsonElement f)
+    async Task AnswerBatch(JsonElement[] calls)
     {
-        var id = f.Str("id") ?? ""; var name = f.Str("name") ?? ""; using var cts = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token); lock (_calls) _calls[id] = cts; string r;
-        try { r = Run == null ? "Unavailable." : await Run(name, f.TryGetProperty("args", out var a) ? a : Json.Element(new { }), cts.Token); } catch (OperationCanceledException) { return; } catch (Exception e) { r = "Failed: " + e.Message; } finally { lock (_calls) _calls.Remove(id); }
-        try { await Send(new JsonObject { ["toolResponse"] = new JsonObject { ["functionResponses"] = new JsonArray(new JsonObject { ["id"] = id, ["name"] = name, ["response"] = new JsonObject { ["result"] = r.Length > 7000 ? r[..7000] : r }, ["scheduling"] = "WHEN_IDLE" }) } }, _stop.Token); } catch (Exception e) when (e is WebSocketException or OperationCanceledException or ObjectDisposedException) { }
+        var tasks = calls.Select(async f =>
+        {
+            var id = f.Str("id") ?? ""; var name = f.Str("name") ?? ""; using var cts = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token); lock (_calls) _calls[id] = cts; string r;
+            try { r = Run == null ? "Unavailable." : await Run(name, f.TryGetProperty("args", out var a) ? a : Json.Element(new { }), cts.Token); } catch (OperationCanceledException) { return null; } catch (Exception e) { r = "Failed: " + e.Message; } finally { lock (_calls) _calls.Remove(id); }
+            return new JsonObject { ["id"] = id, ["name"] = name, ["response"] = new JsonObject { ["result"] = r.Length > 7000 ? r[..7000] : r }, ["scheduling"] = "WHEN_IDLE" };
+        }).ToArray();
+        var done = (await Task.WhenAll(tasks)).Where(x => x != null).ToArray();
+        if (done.Length == 0) return;
+        var arr = new JsonArray(); foreach (var item in done) arr.Add(item);
+        try { await Send(new JsonObject { ["toolResponse"] = new JsonObject { ["functionResponses"] = arr } }, _stop.Token); } catch (Exception e) when (e is WebSocketException or OperationCanceledException or ObjectDisposedException) { }
     }
     public void Close() { _stop.Cancel(); var ws = _ws; _ws = null; try { ws?.Abort(); } catch (ObjectDisposedException) { } lock (_calls) foreach (var c in _calls.Values) c.Cancel(); }
     public void Dispose() => Close();
