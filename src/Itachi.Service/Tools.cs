@@ -97,9 +97,26 @@ public static class Tools
             new("news_search", "Recent news headlines with dates and links.", Obj(new { query = S("topic") }, "query"), async (e, c) => Wrap("news feeds", string.Join("\n", (await Feeds.News(Need(e, "query"), c)).Take(10).Select(n => $"{n.At:d MMM yyyy} | {n.Title} | {n.Source} | {n.Url}")))),
             new("github_search", "Public GitHub repositories by popularity.", Obj(new { query = S("topic") }, "query"), async (e, c) => Wrap("GitHub", string.Join("\n", (await Feeds.Repos(Need(e, "query"), c)).Take(8).Select(r => $"{r.Name} | {r.Stars} stars | updated {r.Updated:d MMM yyyy} | {r.About} | {r.Url}")))),
             new("web_read", "Read the text of one public web page.", Obj(new { url = S("full address") }, "url"), async (e, c) => run.MayVisit(Need(e, "url")) ? Wrap(Need(e, "url"), Web.Plain(await Web.Text(Need(e, "url"), c: c))) : "I only read addresses that you or a source gave exactly, because a composed one could carry private information out."),
-            new("app_open", "Open a program on this PC, or bring it to the front.", Obj(new { app = S("its name") }, "app"), async (e, c) => { var x = Need(e, "app"); if (x.Contains("itachi", StringComparison.OrdinalIgnoreCase) && x.Contains("setting", StringComparison.OrdinalIgnoreCase)) return await k.Assistant.OpenSettings(null, c); var r = await Act("app.launch", new { app = x }, $"Open {x}", t => k.Hands.Open(x, t), c); if (Desk.Find(x) is { } w) run.On(w.Handle); return r; }),
+            new("app_open", "Open a program on this PC, or bring it to the front. If not installed locally, falls back to opening its website or a browser search.", Obj(new { app = S("its name") }, "app"), async (e, c) =>
+            {
+                var x = Need(e, "app");
+                if (x.Contains("itachi", StringComparison.OrdinalIgnoreCase) && x.Contains("setting", StringComparison.OrdinalIgnoreCase)) return await k.Assistant.OpenSettings(null, c);
+                if (Desk.Find(x) is { } wOpen) { run.On(wOpen.Handle); return await Act("app.launch", new { app = x }, $"Focus {x}", t => k.Hands.Open(x, t), c); }
+                var r = await Act("app.launch", new { app = x }, $"Open {x}", t => k.Hands.Open(x, t), c);
+                if (!r.StartsWith("NOT DONE.", StringComparison.Ordinal) || !r.Contains("can't find an app", StringComparison.OrdinalIgnoreCase)) { if (Desk.Find(x) is { } w) run.On(w.Handle); return r; }
+                // Fallback: known website or Google search in browser.
+                var fallbackUrl = Assistant.Sites.TryGetValue(x, out var known) ? known : "https://www.google.com/search?q=" + Uri.EscapeDataString(x);
+                return await Act("url.open", new { host = new Uri(fallbackUrl).Host, q = x }, $"Open {x} in browser", t => k.Hands.Browse(fallbackUrl, t), c);
+            }),
+            new("web_search", "Search Google or YouTube directly in the owner's browser. Use for direct web search queries.", Obj(new { query = S("what to search for"), site = new { type = "string", @enum = new[] { "google", "youtube" } } }, "query"), (e, c) =>
+            {
+                var q = Need(e, "query");
+                var yt = (e.Str("site") ?? "google").Equals("youtube", StringComparison.OrdinalIgnoreCase);
+                var url = (yt ? "https://www.youtube.com/results?search_query=" : "https://www.google.com/search?q=") + Uri.EscapeDataString(q);
+                return Act("url.open", new { host = yt ? "youtube.com" : "google.com", q }, $"Search {(yt ? "YouTube" : "Google")} for “{q}”", t => k.Hands.Browse(url, t), c);
+            }),
             new("settings_open", "Open ITACHI's own Settings window, optionally to a specific tab (Start, You, AI, Offline, Voice, Connections, Permissions, Memory, Day, Behaviour, History, Usage, About).", Obj(new { tab = S("optional tab name, e.g. Offline, Voice, AI, Permissions") }), (e, c) => k.Assistant.OpenSettings(e.Str("tab"), c)),
-            new("sharingan", "Switch ITACHI between Sharingan (advanced / deep focus) mode and normal mode reliably. Use on=true for Sharingan mode, on=false for normal mode. Wait for this tool to return before speaking so the full transformation sound effect plays clearly without being ducked.", Obj(new { on = new { type = "boolean" } }, "on"), async (e, c) =>
+            new("sharingan", "Switch ITACHI between Sharingan (advanced / deep focus) mode and normal mode reliably. ONLY call this when the owner explicitly asks to enter or leave Sharingan/normal mode. Use on=true for Sharingan mode, on=false for normal mode. Wait for this tool to return before speaking so the full transformation sound effect plays clearly without being ducked.", Obj(new { on = new { type = "boolean" } }, "on"), async (e, c) =>
             {
                 var on = e.GetProperty("on").GetBoolean();
                 k.Assistant.Eye(on);
@@ -107,7 +124,7 @@ public static class Tools
                 if (!k.Settings.Flag("mute")) await Task.Delay(on ? 6700 : 2100, c);
                 return on ? "Sharingan mode is active." : "Back to normal mode.";
             }),
-            new("overlay_close", "Close or dismiss ITACHI's own on-screen visual representation, research, knowledge, answer, guide, system, today, or task overlay windows.", Obj(new { which = new { type = "string", @enum = new[] { "all", "last", "research", "knowledge", "guide", "system", "today", "task", "answer" } } }), (e, _) =>
+            new("overlay_dismiss", "Close or dismiss ITACHI's own on-screen visual representation, research, knowledge, answer, guide, system, today, or task overlay windows.", Obj(new { which = new { type = "string", @enum = new[] { "all", "last", "research", "knowledge", "guide", "system", "today", "task", "answer" } } }), (e, _) =>
             {
                 var which = (e.Str("which") ?? "all").ToLowerInvariant();
                 if (which == "all") { k.Pipe.Broadcast("clear"); k.Pipe.Broadcast("panels", new { op = "clear.all" }); return Task.FromResult("Closed all overlay windows."); }
@@ -123,7 +140,7 @@ public static class Tools
                 var safe = k.Settings.All().Where(kv => !kv.Key.Contains("secret", StringComparison.OrdinalIgnoreCase) && !kv.Key.Contains("token", StringComparison.OrdinalIgnoreCase) && !kv.Key.StartsWith("google.", StringComparison.OrdinalIgnoreCase)).Select(kv => $"{kv.Key} = {kv.Value}");
                 return Task.FromResult(string.Join("\n", safe));
             }),
-            new("settings_set", "Change one of ITACHI's own safe settings when the owner asks directly (e.g. browser.preferred, voice.wake, voice.wake.boost, voice.wake.sure, voice.release, voice.silent, voice.speed, voice.pause, voice.followup, voice.headphones, voice.words, voice.say, eye, startup.sequence, motion.reduced, volume.voice, volume.interface, volume.startup, mute, city, about, address, humour, youtube.favorite, discipline, profile, autonomy). Cannot modify API keys, tokens, private-cloud sharing, or MCP access.", Obj(new { key = S("setting key"), value = S("new value as string") }, "key", "value"), (e, _) =>
+            new("settings_set", "Change one of ITACHI's own safe settings when the owner asks directly (e.g. browser.preferred, voice.wake, voice.wake.boost, voice.wake.sure, voice.release, voice.silent, voice.speed, voice.pause, voice.followup, voice.headphones, voice.words, voice.say, eye, startup.sequence, motion.reduced, volume.voice, volume.interface, volume.startup, mute, city, about, address, humour, youtube.favorite, discipline, profile, autonomy). For volume up/down, mute/unmute, or play/pause commands, use the media or volume tool instead. Cannot modify API keys, tokens, private-cloud sharing, or MCP access.", Obj(new { key = S("setting key"), value = S("new value as string") }, "key", "value"), (e, _) =>
             {
                 if (run.Tainted) return Task.FromResult("NOT DONE. Settings can't be changed while reading outside content. Ask the owner to say it directly.");
                 var key = Need(e, "key").Trim();

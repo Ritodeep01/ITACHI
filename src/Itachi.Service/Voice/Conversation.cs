@@ -56,7 +56,7 @@ public sealed class Conversation : IVoice, IDisposable
     readonly Lock _micGate = new(); // the first opening takes over a second, and the timer must not open it a second time meanwhile
     /// <summary>True if this call changed anything.</summary>
     bool Mic_(bool on) { lock (_micGate) { if (on == _mic.Running) return false; if (on) { _ears ??= Make(); _ears.EnableWake(_wake); _ears.Reset(); _mic.Start(); } else { _mic.Stop(); } } k.Pipe.Broadcast("mic", new { open = _mic.Running }); return true; }
-    Ears Make() { Ears.Boost = (float)Math.Clamp(k.Settings.Number("voice.wake.boost", 2.8), 0.5, 5.0); Ears.Sure = (float)Math.Clamp(k.Settings.Number("voice.wake.sure", 0.07), 0.01, 0.5); var e = new Ears(k.Settings.Get("voice.denoise", "auto") == "on", (float)k.Settings.Number("voice.pause", .55)); e.Started += Began; e.Paused += Guess; e.Resumed += () => { _early?.Cts.Cancel(); _early = null; }; e.Finished += Ended; e.Woken += () => Woke(false); return e; }
+    Ears Make() { Ears.Boost = (float)Math.Clamp(k.Settings.Number("voice.wake.boost", 2.8), 0.5, 5.0); Ears.Sure = (float)Math.Clamp(k.Settings.Number("voice.wake.sure", 0.07), 0.01, 0.5); var e = new Ears(k.Settings.Get("voice.denoise", "auto") == "on", (float)k.Settings.Number("voice.pause", .55)); e.Started += Began; e.Paused += Guess; e.Resumed += () => { _early?.Cts.Cancel(); _early = null; }; e.Finished += Ended; e.Woken += Woke; return e; }
 
     void Listening()
     {
@@ -76,7 +76,8 @@ public sealed class Conversation : IVoice, IDisposable
     // What was said from just before the name until the connection is ready. It stays in memory, and is sent only once the name has been heard.
     readonly Queue<float[]> _past = []; List<float[]>? _held;
 
-    void Woke(bool confirmed = false)
+    void Woke() => WokeCore(false);
+    void WokeCore(bool confirmed)
     {
         // Music, a video or a fan can count as one long sentence, and people repeat a name that got no answer, so the name counts wherever it is heard.
         // Only while ITACHI itself is talking out loud, with no echo cancelling, might it be hearing its own voice.
@@ -123,7 +124,7 @@ public sealed class Conversation : IVoice, IDisposable
             if (Regex.IsMatch(h.Text, @"\bITACHI\b", RegexOptions.IgnoreCase))
             {
                 Log.Info($"heard the name via whisper ({h.Ms:0} ms): {h.Text}");
-                Woke(confirmed: true);
+                WokeCore(confirmed: true);
             }
         }
         catch (Exception e) { Log.Error("wake whisper", e); }

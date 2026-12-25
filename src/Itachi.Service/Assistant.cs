@@ -262,8 +262,17 @@ public sealed partial class Assistant(Kernel k)
             case "type": { var f = Desk.Working(); var app = f == null ? "" : Desk.Name(f); return await Act("input.act", new { app, type = i["text"] }, $"Type in {app}", text, x => k.Hands.Type(i["text"]!, null, f?.Handle ?? 0, x), g, c: c); }
             case "app.open":
             {
-                var a = i["app"]!; if (Sites.TryGetValue(a, out var at) && Desk.Find(a) == null && !(await Task.Run(HandsService.Apps, c)).Any(x => Itachi.Hands.Match.Score(a, x.Name) >= .9)) return await Act("url.open", new { host = new Uri(at).Host }, $"Open {a}", text, x => k.Hands.Browse(at, x), g, c: c);
-                return await Act("app.launch", new { app = a }, $"Open {a}", text, x => k.Hands.Open(a, x), g, c: c); }
+                var a = i["app"]!;
+                if (Sites.TryGetValue(a, out var at) && Desk.Find(a) == null && !(await Task.Run(HandsService.Apps, c)).Any(x => Itachi.Hands.Match.Score(a, x.Name) >= .9))
+                    return await Act("url.open", new { host = new Uri(at).Host }, $"Open {a}", text, x => k.Hands.Browse(at, x), g, c: c);
+                var res = await Act("app.launch", new { app = a }, $"Open {a}", text, x => k.Hands.Open(a, x), g, c: c);
+                if (!res.Ok && res.Approval == null && res.Text.Contains("can't find an app", StringComparison.OrdinalIgnoreCase))
+                {
+                    var fallback = "https://www.google.com/search?q=" + Uri.EscapeDataString(a);
+                    return await Act("url.open", new { host = "google.com", q = a }, $"Search Google for “{a}”", text, x => k.Hands.Browse(fallback, x), g, c: c);
+                }
+                return res;
+            }
             case "url.open": { var s = i["site"]!; return await Act("url.open", new { host = s }, $"Open {s}", text, x => k.Hands.Browse(s, x), g, c: c); }
             case "search": { var yt = i["where"]?.Contains("you", StringComparison.OrdinalIgnoreCase) == true; var at = (yt ? "https://www.youtube.com/results?search_query=" : "https://www.google.com/search?q=") + Uri.EscapeDataString(i["q"]!); return await Act("url.open", new { host = yt ? "youtube.com" : "google.com", q = i["q"] }, $"Search {(yt ? "YouTube" : "Google")} for “{i["q"]}”", text, x => k.Hands.Browse(at, x), g, c: c); }
             case "sync": { k.Events.Publish("sync.requested", new { }, Origin.Owner, "assistant"); var n = k.Db.Query("SELECT id,state,detail FROM connectors ORDER BY id", null, x => (Id: x.Str("id"), State: x.Str("state"))).Where(x => x.State == "connected").ToList(); return n.Count == 0 ? Say("No accounts are connected yet, so there's nothing to sync. You can connect them in settings.", "Abhi koi account connected nahi hai.", "अभी कोई खाता जुड़ा नहीं है।") : Say($"Checking {Phrase.List(n.Select(x => x.Id))} now.", "Abhi check karta hoon.", "अभी जाँच करता हूँ।"); }
