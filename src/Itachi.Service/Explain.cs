@@ -27,6 +27,33 @@ public sealed class Explainer(Kernel k)
         });
         return g;
     }
+    /// <summary>Opens a custom AI-authored animated visual guide on any topic, optionally enriching it with topic photos.</summary>
+    public Guide ShowCustom(string title, string? line, GuideTab[] tabs, string? source = null, string? imageQuery = null)
+    {
+        var g = new Guide(title.Trim(), line?.Trim(), [], tabs, 0, 0);
+        var f = new Topic.Found(g, source ?? "ITACHI Explainer", "", [], imageQuery ?? title);
+        lock (_gate) { _f = f; _g = g; _tab = 0; _card = 0; }
+        k.Sound("reveal");
+        Draw();
+        if (!string.IsNullOrWhiteSpace(imageQuery))
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var found = await Topic.Look(imageQuery, k.Guardian.Stop);
+                    if (found == null) return;
+                    var p = await Topic.Pictures(found, k.Guardian.Stop);
+                    lock (_gate) { if (_f != f || _g == null || p.Length == 0) return; _g = _g with { Pictures = p }; }
+                    Draw();
+                }
+                catch (Exception e) when (e is not OperationCanceledException) { Log.Error("custom explainer pictures", e); }
+                catch (OperationCanceledException) { }
+            });
+        }
+        return g;
+    }
+
     void Draw() { Guide? g; int t, c; lock (_gate) (g, t, c) = (_g, _tab, _card); if (g != null) k.Show(new("knowledge", [g with { Tab = t, Card = c }], Source, 600)); }
 
     public void Point(int tab, int card) { lock (_gate) { if (_g == null || tab < 0 || tab >= _g.Tabs.Length || card >= _g.Tabs[tab].Cards.Length) return; (_tab, _card) = (tab, card); } k.Pipe.Broadcast("guide.at", new { tab, card }); }

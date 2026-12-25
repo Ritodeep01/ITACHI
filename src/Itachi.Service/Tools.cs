@@ -97,6 +97,25 @@ public static class Tools
                 var g = await k.Explainer.Show(Need(e, "topic"), c); if (g == null) return "NOT DONE. The encyclopedia has nothing on that. Tell them so, and offer to search the web for it."; run.Seen(k.Explainer.Url); run.Verified++; if (k.Voice != null) _ = k.Voice.Tour((0, -1), lang);
                 return $"The window is open on {g.Title}{(g.Line != null ? $" ({g.Line})" : "")} with the tabs {string.Join(", ", g.Tabs.Select(t => t.Name))}. ITACHI's system now gives you its points one at a time. Say only a few words, such as \"Here it is\", and nothing about the content yet.";
             }),
+            new("explain_custom", "Build and open a custom, animated multi-tab visual guide window on ANY topic (concepts, code, comparisons, step-by-step walkthroughs, study topics) with structured cards, optional fetched images, and a live pointer-guided spoken tour. Prefer this whenever Wikipedia alone would be too dry or incomplete.", Obj(new { title = S("clear topic title"), line = S("one-sentence overview"), tabs = new { type = "array", items = new { type = "object", properties = new { name = S("short tab name"), cards = new { type = "array", items = new { type = "object", properties = new { label = S("card heading"), text = S("crisp 1-2 sentence explanation") }, required = new[] { "label", "text" } } } }, required = new[] { "name", "cards" } } }, imageQuery = S("optional short English phrase to fetch real photos"), source = S("optional source note") }, "title", "tabs"), (e, ct) =>
+            {
+                var title = Need(e, "title");
+                var line = e.Str("line");
+                var tabList = new List<GuideTab>();
+                foreach (var t in e.GetProperty("tabs").EnumerateArray().Take(5))
+                {
+                    var name = t.Str("name") ?? "Overview";
+                    var cards = new List<GuideCard>();
+                    if (t.TryGetProperty("cards", out var cs))
+                        foreach (var cd in cs.EnumerateArray().Take(6))
+                            cards.Add(new(cd.Str("label") ?? "", cd.Str("text") ?? ""));
+                    if (cards.Count > 0) tabList.Add(new(name, [.. cards]));
+                }
+                if (tabList.Count == 0) throw new ArgumentException("At least one tab with cards is required.");
+                var g = k.Explainer.ShowCustom(title, line, [.. tabList], e.Str("source"), e.Str("imageQuery"));
+                if (k.Voice != null) _ = k.Voice.Tour((0, -1), lang);
+                return Task.FromResult($"Opened animated visual guide “{g.Title}” with {g.Tabs.Length} tabs and started the guided tour. Use guide for next_tab/previous_tab/tab/continue/stop, or overlay_dismiss to close it.");
+            }),
             new("guide", "Moves the spoken tour of the open explainer window: to the next tab, to a tab by name, on from where it paused, or stops it.", Obj(new { @do = new { type = "string", @enum = new[] { "next_tab", "previous_tab", "tab", "continue", "stop" } }, name = S("the tab's name, for tab") }, "do"), (e, c) =>
             {
                 if (k.Explainer.Now is not { } g) return Task.FromResult("No explainer window is open. Use explain to open one."); var d = Need(e, "do"); if (d == "stop") { k.Voice?.Pause(); run.Verified++; return Task.FromResult("Stopped. The window stays open."); }
