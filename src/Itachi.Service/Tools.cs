@@ -99,6 +99,37 @@ public static class Tools
             new("web_read", "Read the text of one public web page.", Obj(new { url = S("full address") }, "url"), async (e, c) => run.MayVisit(Need(e, "url")) ? Wrap(Need(e, "url"), Web.Plain(await Web.Text(Need(e, "url"), c: c))) : "I only read addresses that you or a source gave exactly, because a composed one could carry private information out."),
             new("app_open", "Open a program on this PC, or bring it to the front.", Obj(new { app = S("its name") }, "app"), async (e, c) => { var x = Need(e, "app"); if (x.Contains("itachi", StringComparison.OrdinalIgnoreCase) && x.Contains("setting", StringComparison.OrdinalIgnoreCase)) return await k.Assistant.OpenSettings(null, c); var r = await Act("app.launch", new { app = x }, $"Open {x}", t => k.Hands.Open(x, t), c); if (Desk.Find(x) is { } w) run.On(w.Handle); return r; }),
             new("settings_open", "Open ITACHI's own Settings window, optionally to a specific tab (Start, You, AI, Offline, Voice, Connections, Permissions, Memory, Day, Behaviour, History, Usage, About).", Obj(new { tab = S("optional tab name, e.g. Offline, Voice, AI, Permissions") }), (e, c) => k.Assistant.OpenSettings(e.Str("tab"), c)),
+            new("sharingan", "Switch ITACHI between Sharingan (advanced / deep focus) mode and normal mode reliably. Use on=true for Sharingan mode, on=false for normal mode.", Obj(new { on = new { type = "boolean" } }, "on"), (e, _) =>
+            {
+                var on = e.GetProperty("on").GetBoolean();
+                k.Assistant.Eye(on);
+                return Task.FromResult(on ? "Sharingan mode is active." : "Back to normal mode.");
+            }),
+            new("settings_get", "Read ITACHI's own non-secret settings (such as browser.preferred, voice.wake, voice.wake.boost, voice.wake.sure, eye, autonomy, volume.voice, mute, city, about, humour, discipline, profile).", Obj(new { key = S("optional specific key; omit to list all") }), (e, _) =>
+            {
+                var key = e.Str("key");
+                if (!string.IsNullOrWhiteSpace(key))
+                    return Task.FromResult($"{key} = {k.Settings.Get(key, "")}");
+                var safe = k.Settings.All().Where(kv => !kv.Key.Contains("secret", StringComparison.OrdinalIgnoreCase) && !kv.Key.Contains("token", StringComparison.OrdinalIgnoreCase) && !kv.Key.StartsWith("google.", StringComparison.OrdinalIgnoreCase)).Select(kv => $"{kv.Key} = {kv.Value}");
+                return Task.FromResult(string.Join("\n", safe));
+            }),
+            new("settings_set", "Change one of ITACHI's own safe settings when the owner asks directly (e.g. browser.preferred, voice.wake, voice.wake.boost, voice.wake.sure, voice.release, voice.silent, voice.speed, voice.pause, voice.followup, voice.headphones, voice.words, voice.say, eye, startup.sequence, motion.reduced, volume.voice, volume.interface, volume.startup, mute, city, about, address, humour, youtube.favorite, discipline, profile, autonomy). Cannot modify API keys, tokens, private-cloud sharing, or MCP access.", Obj(new { key = S("setting key"), value = S("new value as string") }, "key", "value"), (e, _) =>
+            {
+                if (run.Tainted) return Task.FromResult("NOT DONE. Settings can't be changed while reading outside content. Ask the owner to say it directly.");
+                var key = Need(e, "key").Trim();
+                var val = e.TryGetProperty("value", out var vp) ? vp.ToString() : throw new ArgumentException("“value” is required.");
+                var blocked = key.Contains("secret", StringComparison.OrdinalIgnoreCase)
+                    || key.Contains("token", StringComparison.OrdinalIgnoreCase)
+                    || key.Contains("api", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("cloud.private", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("mcp", StringComparison.OrdinalIgnoreCase)
+                    || key.StartsWith("google.", StringComparison.OrdinalIgnoreCase)
+                    || key.StartsWith("sheets.", StringComparison.OrdinalIgnoreCase);
+                if (blocked) return Task.FromResult($"NOT DONE. “{key}” is a protected credential/security setting and must be changed in the Settings window.");
+                k.Settings.Set(key, val, Origin.Owner);
+                if (key == "eye") k.Assistant.Eye(val.Equals("sharingan", StringComparison.OrdinalIgnoreCase));
+                return Task.FromResult($"Saved: {key} = {val}");
+            }),
             new("page_open", "Open a web page in the owner's browser. If it asks for approval, wait for the owner instead of blaming the browser.", Obj(new { url = S("full address") }, "url"), (e, c) => { var u = Need(e, "url"); return Act(run.MayVisit(u) ? "url.open" : "data.share", new { host = u }, $"Open {u}", t => k.Hands.Browse(u, t), c); }),
             new("screen_look", "See inside any open app: its title and a numbered list of every button, link, chat, message, file name, text and field visible now. Use it before pressing, and whenever they ask what is on screen. Name the app whenever they mention one, such as WhatsApp. Look again after scrolling or pressing.", Obj(new { app = S("only if they named another open window") }), async (e, c) =>
             {

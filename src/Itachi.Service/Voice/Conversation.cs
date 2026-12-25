@@ -44,7 +44,7 @@ public sealed class Conversation : IVoice, IDisposable
     // ------------------------------------------------------------ the microphone
 
     /// <summary>Opens the microphone only for the wake word, if the owner turned that on, or for a conversation.</summary>
-    public void Arm() { _wake = k.Settings.Flag("voice.wake"); try { if (_wake || _open && State is not (Talk.Off or Talk.Waiting)) Mic_(true); else Mic_(false); if (State is Talk.Off or Talk.Waiting) State = _wake ? Talk.Waiting : Talk.Off; } catch (Exception e) { Log.Error("wake", e); if (_wake) State = Talk.Waiting; } }
+    public void Arm() { _wake = k.Settings.Flag("voice.wake"); try { if (_wake || _open && State is not (Talk.Off or Talk.Waiting)) Mic_(true); else Mic_(false); if (State is Talk.Off or Talk.Waiting) State = _wake ? Talk.Waiting : Talk.Off; if (_wake && Whisper.Installed && !_asr.Running) _ = Task.Run(async () => { try { await _asr.Ready(); } catch (Exception e) { Log.Error("whisper prewarm", e); } }); } catch (Exception e) { Log.Error("wake", e); if (_wake) State = Talk.Waiting; } }
 
     volatile bool _open; // the owner started a conversation. Without one, nothing ITACHI says by itself opens the microphone, however many things it says at once
     /// <summary>A USB or wireless microphone can drop out for a moment. If it should be open and isn't, it is opened again, at most every two seconds, so ITACHI never goes deaf without a word.</summary>
@@ -56,7 +56,7 @@ public sealed class Conversation : IVoice, IDisposable
     readonly Lock _micGate = new(); // the first opening takes over a second, and the timer must not open it a second time meanwhile
     /// <summary>True if this call changed anything.</summary>
     bool Mic_(bool on) { lock (_micGate) { if (on == _mic.Running) return false; if (on) { _ears ??= Make(); _ears.EnableWake(_wake); _ears.Reset(); _mic.Start(); } else { _mic.Stop(); } } k.Pipe.Broadcast("mic", new { open = _mic.Running }); return true; }
-    Ears Make() { Ears.Boost = (float)Math.Clamp(k.Settings.Number("voice.wake.boost", 2.6), 0.5, 5.0); Ears.Sure = (float)Math.Clamp(k.Settings.Number("voice.wake.sure", 0.08), 0.01, 0.5); var e = new Ears(k.Settings.Get("voice.denoise", "auto") == "on", (float)k.Settings.Number("voice.pause", .55)); e.Started += Began; e.Paused += Guess; e.Resumed += () => { _early?.Cts.Cancel(); _early = null; }; e.Finished += Ended; e.Woken += Woke; return e; }
+    Ears Make() { Ears.Boost = (float)Math.Clamp(k.Settings.Number("voice.wake.boost", 2.8), 0.5, 5.0); Ears.Sure = (float)Math.Clamp(k.Settings.Number("voice.wake.sure", 0.07), 0.01, 0.5); var e = new Ears(k.Settings.Get("voice.denoise", "auto") == "on", (float)k.Settings.Number("voice.pause", .55)); e.Started += Began; e.Paused += Guess; e.Resumed += () => { _early?.Cts.Cancel(); _early = null; }; e.Finished += Ended; e.Woken += () => Woke(false); return e; }
 
     void Listening()
     {
@@ -76,14 +76,14 @@ public sealed class Conversation : IVoice, IDisposable
     // What was said from just before the name until the connection is ready. It stays in memory, and is sent only once the name has been heard.
     readonly Queue<float[]> _past = []; List<float[]>? _held;
 
-    void Woke()
+    void Woke(bool confirmed = false)
     {
         // Music, a video or a fan can count as one long sentence, and people repeat a name that got no answer, so the name counts wherever it is heard.
         // Only while ITACHI itself is talking out loud, with no echo cancelling, might it be hearing its own voice.
         if (State is Talk.Listening or Talk.Thinking || !_wake) return;
         if (State == Talk.Speaking && !_mic.Echo && !k.Settings.Flag("voice.headphones") && DateTime.UtcNow - _speechAt > TimeSpan.FromSeconds(1.9)) { Log.Info("heard the name while talking; it may have been my own voice, so I carried on"); return; }
         if (k.Attention.Mode(k.Presence).Mode is (Quiet.Meeting or Quiet.Recording or Quiet.Privacy) and var quiet) { Log.Info($"heard the name, but {quiet} mode is on"); return; }
-        Log.Info("heard the name"); _held = [.. _past]; _wokenNow = _named = true; _wokeAt = DateTime.UtcNow; if (State == Talk.Speaking) Hush(); Task.Run(Listen);
+        Log.Info(confirmed ? "heard the name (confirmed)" : "heard the name"); _held = [.. _past]; _wokenNow = true; _named = !confirmed; _wokeAt = DateTime.UtcNow; if (State == Talk.Speaking) Hush(); Task.Run(Listen);
     }
     void Began()
     {
@@ -105,20 +105,20 @@ public sealed class Conversation : IVoice, IDisposable
     /// <summary>Stage-2 local wake check: if the fast KWS missed "Itachi", verify short speech clips with local Whisper.</summary>
     async Task WakeCheck(float[] s)
     {
-        if (s.Length < Mic.Rate * 3 / 10 || s.Length > Mic.Rate * 45 / 10) return;
-        if (DateTime.UtcNow - _wokeAt < TimeSpan.FromSeconds(3)) return;
+        if (s.Length < Mic.Rate * 2 / 10 || s.Length > Mic.Rate * 6) return;
+        if (DateTime.UtcNow - _wokeAt < TimeSpan.FromSeconds(2)) return;
         if (k.Attention.Mode(k.Presence).Mode is (Quiet.Meeting or Quiet.Recording or Quiet.Privacy)) return;
         var sum = 0f; foreach (var x in s) sum += x * x;
-        if (MathF.Sqrt(sum / s.Length) < 0.008f) return;
+        if (MathF.Sqrt(sum / s.Length) < 0.005f) return;
         if (Interlocked.CompareExchange(ref _checkingWake, 1, 0) != 0) return;
         try
         {
             var h = await _asr.Read(s);
-            if (State != Talk.Waiting || !_wake || DateTime.UtcNow - _wokeAt < TimeSpan.FromSeconds(3)) return;
+            if (State != Talk.Waiting || !_wake || DateTime.UtcNow - _wokeAt < TimeSpan.FromSeconds(2)) return;
             if (Regex.IsMatch(h.Text, @"\bITACHI\b", RegexOptions.IgnoreCase))
             {
                 Log.Info($"heard the name via whisper ({h.Ms:0} ms): {h.Text}");
-                Woke();
+                Woke(confirmed: true);
             }
         }
         catch (Exception e) { Log.Error("wake whisper", e); }
