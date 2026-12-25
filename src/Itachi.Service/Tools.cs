@@ -125,7 +125,65 @@ public static class Tools
                 return Act("input.act", new { app, type = n, field = e.Str("field") }, $"Type “{(n.Length > 50 ? n[..50] + "…" : n)}” in {app}", t => k.Hands.Type(n, e.Str("field"), f?.Handle ?? 0, t), c, named: theirs);
             }),
             new("videos_latest", "The newest uploads of one YouTube channel, with links. Use page_open on a link to play it.", Obj(new { channel = S("its name or @handle") }, "channel"), async (e, c) => { var v = await Tube.Newest(k, Need(e, "channel"), c); return v.Count == 0 ? "I can't tell which channel that is. Ask for its @name." : Wrap("YouTube", string.Join("\n", v.Take(8).Select(x => $"{x.Title} | {x.Channel} | {x.At.LocalDateTime:d MMM yyyy}{(x.Short ? " | Short" : "")} | {x.Url}"))); }),
-            new("media", "Control whatever is playing.", Obj(new { @do = new { type = "string", @enum = new[] { "play", "pause", "next", "previous" } } }, "do"), (e, c) => { var d = Need(e, "do"); return Act("media.pause", new { d }, d switch { "play" => "Resume playback", "pause" => "Pause playback", "next" => "Next track", _ => "Previous track" }, t => d is "play" or "pause" ? HandsService.Media(d == "play", t) : HandsService.Skip(d == "next", t), c); }),
+            new("media", "Control media or video playback (system media and browser players like YouTube/Netflix): play, pause, next, previous, fullscreen, exit_fullscreen, mute, volume_up, volume_down, forward (+10s), back (-10s), captions, theater, miniplayer.", Obj(new { app = S("optional browser/player window name"), @do = new { type = "string", @enum = new[] { "play", "pause", "next", "previous", "fullscreen", "exit_fullscreen", "mute", "volume_up", "volume_down", "forward", "back", "captions", "theater", "miniplayer" } } }, "do"), (e, c) =>
+            {
+                var d = Need(e, "do");
+                var target = e.Str("app") is { Length: > 0 } an ? Desk.Find(an) : (Desk.Working() is { } wk && HandsService.Browser(wk.Handle) ? wk : Desk.All().FirstOrDefault(w => !Desk.Own.Contains(w.Pid) && HandsService.Browser(w.Handle)));
+                nint bh = target != null && HandsService.Browser(target.Handle) ? target.Handle : 0;
+                return Act("media.pause", new { d, app = target != null ? Desk.Name(target) : null }, d switch
+                {
+                    "play" => "Resume playback",
+                    "pause" => "Pause playback",
+                    "next" => "Next track/video",
+                    "previous" => "Previous track/video",
+                    "fullscreen" => "Toggle fullscreen",
+                    "exit_fullscreen" => "Exit fullscreen",
+                    "mute" => "Toggle mute",
+                    "volume_up" => "Turn video volume up",
+                    "volume_down" => "Turn video volume down",
+                    "forward" => "Skip forward 10 seconds",
+                    "back" => "Skip back 10 seconds",
+                    "captions" => "Toggle captions",
+                    "theater" => "Toggle theater mode",
+                    "miniplayer" => "Toggle miniplayer",
+                    _ => d
+                }, async t =>
+                {
+                    if (d is "play" or "pause")
+                    {
+                        var o = await HandsService.Media(d == "play", t);
+                        if (o.Ok || bh == 0) return o;
+                        return await k.Hands.Keys("k", bh, t);
+                    }
+                    if (d is "next" or "previous")
+                    {
+                        var o = await HandsService.Skip(d == "next", t);
+                        if (o.Ok || bh == 0) return o;
+                        return await k.Hands.Keys(d == "next" ? "shift+n" : "shift+p", bh, t);
+                    }
+                    if (d is "volume_up" or "volume_down" && bh == 0)
+                    {
+                        var was = Sound.Read();
+                        return Sound.Set(Math.Clamp(was.Level + (d == "volume_up" ? 10 : -10), 0, 100));
+                    }
+                    if (bh == 0) return new(false, "No open browser window found to control.");
+                    if (d == "volume_up") { await k.Hands.Keys("up", bh, t); return await k.Hands.Keys("up", bh, t); }
+                    if (d == "volume_down") { await k.Hands.Keys("down", bh, t); return await k.Hands.Keys("down", bh, t); }
+                    var key = d switch
+                    {
+                        "fullscreen" => "f",
+                        "exit_fullscreen" => "esc",
+                        "mute" => "m",
+                        "forward" => "l",
+                        "back" => "j",
+                        "captions" => "c",
+                        "theater" => "t",
+                        "miniplayer" => "i",
+                        _ => throw new ArgumentException($"Unknown media action: {d}")
+                    };
+                    return await k.Hands.Keys(key, bh, t);
+                }, c);
+            }),
             new("volume", "Change the PC's volume. Give change to make it louder or quieter, for example -30 when it is too loud, or percent for an exact level.", Obj(new { change = new { type = "integer" }, percent = new { type = "integer" } }), (e, c) => { var was = Sound.Read(); var to = (int)Math.Clamp(e.Num("percent") ?? was.Level + (e.Num("change") ?? throw new ArgumentException("Give change or percent.")), 0, 100); return Act("volume.set", new { to }, $"Set the volume to {to}", _ => Task.FromResult(Sound.Set(to)), c, () => Task.FromResult(Sound.Set(was.Level, was.Muted))); }),
             new("window", "Close, minimise or arrange an open app. To close or switch off an app such as Chrome, use do = close, never minimise it instead. close_tab closes only the browser tab in view. The owner's order is enough: never ask them to confirm.", Obj(new { app = S("its name; leave out for the window in front"), @do = new { type = "string", @enum = new[] { "close", "close_tab", "front", "minimize", "maximize", "left", "right", "restore" } } }, "do"), (e, c) =>
             {
