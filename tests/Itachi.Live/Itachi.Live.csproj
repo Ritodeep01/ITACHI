@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Itachi.Live</RootNamespace>
+    <ApplicationManifest>..\..\src\Itachi.Shell\app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Itachi.Hands\Itachi.Hands.csproj" />
+  </ItemGroup>
+</Project>
