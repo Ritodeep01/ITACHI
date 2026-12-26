@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.14.0, December 2026
+
+- **Multi-Step Goal Mode (`GoalMode.cs`):** Added `goal_start`, `goal_step`, `goal_status`, and `goal_stop` tools with local `data\goal.json` persistence, auto-advancing step tracking, and live HUD progress cards.
+- **Sandboxed Workspace Editing (`Workspace.cs`):** Added `workspace_list`, `workspace_read`, `workspace_write`, and `workspace_edit` tools strictly jailed inside one folder (`workspace.folder` or `Documents\ITACHI-Workspace\`). Blocks path traversal, tainted-turn edits, and secret patterns.
+
 ## 0.13.0, December 2026
 
 - **Second Brain Markdown Folder (`SecondBrain.cs`):** Added an Obsidian-compatible local Second Brain (`AGENTS.md`, editable `_context\`, strictly read-only `_raw\`, and `_research\`) with path-jailed `brain_list`, `brain_read`, and `brain_write` tools. Tainted turns and secret patterns are blocked automatically.

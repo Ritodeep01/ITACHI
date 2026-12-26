@@ -18,7 +18,7 @@ public static class Tools
     public static string Doing(string tool) => tool switch
     {
         "web_read" => "Reading a page", "news_search" => "Checking the news", "look_up" => "Looking it up", "github_search" => "Searching GitHub", "app_open" => "Opening an app", "page_open" => "Opening a page", "press" => "Pressing it", "type_text" => "Typing", "screen_look" => "Looking at the screen", "screen_inspect" => "Inspecting the screen visually", "scroll" => "Scrolling", "plan_read" => "Checking your plan", "task_add" or "task_set" => "Updating your tasks",
-        "memory_search" => "Remembering", "memory_save" => "Saving that", "brain_list" or "brain_read" => "Checking your Second Brain", "brain_write" => "Saving to your Second Brain", "briefing" => "Preparing your briefing", "voiceprint_status" => "Checking Voiceprint Lock", "mail_search" or "mail_read" => "Reading your mail", "mail_draft" => "Writing a draft", "calendar_read" => "Checking your calendar", "chat_search" or "chat_read" => "Looking through earlier conversations", "show" => "Putting it on screen", "videos_latest" => "Checking the channel", "media" => "Using the player", "volume" => "Changing the volume", "window" => "Arranging windows", "file_find" => "Looking for the file", "file_open" => "Opening a file", "remind" => "Setting a reminder", "weather" => "Checking the weather", "video_plan" => "Planning the video", _ => "Working on it",
+        "memory_search" => "Remembering", "memory_save" => "Saving that", "brain_list" or "brain_read" => "Checking your Second Brain", "brain_write" => "Saving to your Second Brain", "briefing" => "Preparing your briefing", "voiceprint_status" => "Checking Voiceprint Lock", "goal_start" or "goal_step" or "goal_status" or "goal_stop" => "Updating your goal", "workspace_list" or "workspace_read" => "Reading your workspace", "workspace_write" or "workspace_edit" => "Editing your workspace", "mail_search" or "mail_read" => "Reading your mail", "mail_draft" => "Writing a draft", "calendar_read" => "Checking your calendar", "chat_search" or "chat_read" => "Looking through earlier conversations", "show" => "Putting it on screen", "videos_latest" => "Checking the channel", "media" => "Using the player", "volume" => "Changing the volume", "window" => "Arranging windows", "file_find" => "Looking for the file", "file_open" => "Opening a file", "remind" => "Setting a reminder", "weather" => "Checking the weather", "video_plan" => "Planning the video", _ => "Working on it",
     };
 
     /// <summary>Tools that do something to a window, so they are judged by what the owner said.</summary>
@@ -136,6 +136,56 @@ public static class Tools
                     return Task.FromResult("Cleared local voiceprint profile.");
                 }
                 return Task.FromResult(vp.Status());
+            }),
+            new("goal_start", "Start a Multi-Step Goal checklist for complex tasks and show live progress on the HUD.", Obj(new { title = S("short goal title"), steps = new { type = "array", items = new { type = "string" } } }, "title", "steps"), (e, _) =>
+            {
+                var title = Need(e, "title");
+                var steps = e.GetProperty("steps").EnumerateArray().Select(x => x.ToString()).ToList();
+                var g = GoalMode.Start(k, title, steps);
+                show(GoalMode.ToScene(g));
+                return Task.FromResult(GoalMode.Format(g));
+            }),
+            new("goal_step", "Update a step's status (1-indexed) in the active Multi-Step Goal and refresh HUD progress.", Obj(new { step = new { type = "integer" }, status = new { type = "string", @enum = new[] { "pending", "in_progress", "done", "failed", "skipped" } } }, "step", "status"), (e, _) =>
+            {
+                var g = GoalMode.UpdateStep(k, (int)(e.Num("step") ?? 0), Need(e, "status"));
+                show(GoalMode.ToScene(g));
+                return Task.FromResult(GoalMode.Format(g));
+            }),
+            new("goal_status", "Read the current Multi-Step Goal progress.", Obj(new { }), (_, _) => Task.FromResult(GoalMode.Format(GoalMode.Load()))),
+            new("goal_stop", "Stop the active Multi-Step Goal.", Obj(new { }), (_, _) => { GoalMode.Stop(); return Task.FromResult("Goal stopped."); }),
+            new("workspace_list", "List files inside ITACHI's single sandboxed workspace folder (default: Documents\\ITACHI-Workspace).", Obj(new { folder = S("optional subfolder inside workspace") }), (e, _) =>
+            {
+                run.Private = true;
+                return Task.FromResult(Workspace.List(k, e.Str("folder")));
+            }),
+            new("workspace_read", "Read a file inside ITACHI's sandboxed workspace folder.", Obj(new { path = S("relative path inside workspace") }, "path"), (e, _) =>
+            {
+                run.Private = true;
+                return Task.FromResult(Workspace.Read(k, Need(e, "path")));
+            }),
+            new("workspace_write", "Create or overwrite a file strictly inside ITACHI's sandboxed workspace folder (blocked on tainted turns and rejects secrets).", Obj(new { path = S("relative path inside workspace"), content = S("file content"), overwrite = new { type = "boolean" } }, "path", "content"), (e, c) =>
+            {
+                if (run.Tainted) return Task.FromResult("NOT DONE. Workspace files cannot be modified while reading outside content. Ask the owner to say it directly.");
+                var path = Need(e, "path");
+                var content = Need(e, "content");
+                var overwrite = e.Bool("overwrite") ?? true;
+                return Act("memory.write", new { workspace = path, overwrite }, $"Write workspace file {path}", _ =>
+                {
+                    var res = Workspace.Write(k, path, content, overwrite);
+                    return Task.FromResult(new Outcome(!res.StartsWith("NOT DONE.", StringComparison.Ordinal), res, !res.StartsWith("NOT DONE.", StringComparison.Ordinal)));
+                }, c);
+            }),
+            new("workspace_edit", "Edit an existing file inside ITACHI's sandboxed workspace folder by exact unique string replacement (blocked on tainted turns and rejects secrets).", Obj(new { path = S("relative path inside workspace"), target = S("exact existing text"), replacement = S("new replacement text") }, "path", "target", "replacement"), (e, c) =>
+            {
+                if (run.Tainted) return Task.FromResult("NOT DONE. Workspace files cannot be modified while reading outside content. Ask the owner to say it directly.");
+                var path = Need(e, "path");
+                var target = Need(e, "target");
+                var replacement = e.TryGetProperty("replacement", out var rp) ? rp.GetString() ?? "" : throw new ArgumentException("“replacement” is required.");
+                return Act("memory.write", new { workspace = path, edit = true }, $"Edit workspace file {path}", _ =>
+                {
+                    var res = Workspace.Edit(k, path, target, replacement);
+                    return Task.FromResult(new Outcome(!res.StartsWith("NOT DONE.", StringComparison.Ordinal), res, !res.StartsWith("NOT DONE.", StringComparison.Ordinal)));
+                }, c);
             }),
             new("explain", "Opens ITACHI's own explainer window on a topic, with pictures, facts and tabs, and starts a spoken tour of it. Use whenever they ask for something in visual style, visually, with pictures, or to be shown and explained a topic.", Obj(new { topic = S("the topic alone, in English, e.g. 'RTX 5060' or 'Taj Mahal'") }, "topic"), async (e, c) =>
             {
