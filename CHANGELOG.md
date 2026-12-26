@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.12.1, December 2026
+
+- **Fixed bringing background apps to the front (`Desk.Focus`):** Upgraded Win32 foreground activation in `Win.cs` with `AllowSetForegroundWindow`, dual-thread `AttachThreadInput`, guarded `Alt`-key foreground unlock fallback (when called from a voice/background thread), and a brief `HWND_TOPMOST` / `HWND_NOTOPMOST` + `BringWindowToTop` toggle so background/Electron apps like Spotify reliably come right to the front when opened.
+
 ## 0.12.0, December 2026
 
 - **Natural humour & wit:** Updated `Persona()` in `Conversation.cs` so ITACHI uses dry, subtle, human-like wit when the mood is light (never forced during serious, urgent, or error moments). Zero voice/TTS/wake-word routing files changed.

@@ -22,6 +22,10 @@ static class Win
     [DllImport("user32.dll")] public static extern bool IsIconic(nint h);
     [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint h);
+    [DllImport("user32.dll")] public static extern bool BringWindowToTop(nint h);
+    [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(nint h, nint after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, nuint extra);
     [DllImport("user32.dll")] public static extern bool ShowWindow(nint h, int c);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(nint h, StringBuilder s, int n);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(nint h, StringBuilder s, int n);
@@ -125,15 +129,57 @@ public static class Desk
     /// <returns>True only when the window is really in front afterwards.</returns>
     public static async Task<bool> Focus(nint h, CancellationToken c = default)
     {
-        if (Win.IsIconic(h)) Win.ShowWindow(h, 9);
+        if (h == 0 || !Win.IsWindow(h)) return false;
+        const int SW_SHOW = 5, SW_RESTORE = 9;
+        const uint SWP_NOMOVE = 0x0002, SWP_NOSIZE = 0x0001, SWP_SHOWWINDOW = 0x0040;
+        const nint HWND_TOPMOST = -1, HWND_NOTOPMOST = -2;
+        const byte VK_MENU = 0x12; const uint KEYEVENTF_KEYUP = 0x0002;
+
+        Win.AllowSetForegroundWindow(-1);
+        if (Win.IsIconic(h)) Win.ShowWindow(h, SW_RESTORE);
+        else Win.ShowWindow(h, SW_SHOW);
+
         for (int i = 0; i < 6; i++)
         {
             if (Win.GetForegroundWindow() == h) return true;
+            var mine = Win.GetCurrentThreadId();
+            var fg = Win.GetForegroundWindow();
+            var fgThread = fg != 0 ? Win.GetWindowThreadProcessId(fg, out _) : 0;
+            var targetThread = Win.GetWindowThreadProcessId(h, out _);
+
             if (!Win.SetForegroundWindow(h))
             {
-                var mine = Win.GetCurrentThreadId(); var theirs = Win.GetWindowThreadProcessId(Win.GetForegroundWindow(), out _);
-                Win.AttachThreadInput(mine, theirs, true); Win.SetForegroundWindow(h); Win.AttachThreadInput(mine, theirs, false);
+                bool a1 = fgThread != 0 && fgThread != mine && Win.AttachThreadInput(mine, fgThread, true);
+                bool a2 = targetThread != 0 && targetThread != mine && targetThread != fgThread && Win.AttachThreadInput(mine, targetThread, true);
+                try
+                {
+                    Win.BringWindowToTop(h);
+                    Win.SetForegroundWindow(h);
+                }
+                finally
+                {
+                    if (a2) Win.AttachThreadInput(mine, targetThread, false);
+                    if (a1) Win.AttachThreadInput(mine, fgThread, false);
+                }
             }
+
+            if (i >= 1 && Win.GetForegroundWindow() != h && HandsService.InputArmed)
+            {
+                // Standard Win32 fallback when called from a voice/background thread with no recent input.
+                Win.keybd_event(VK_MENU, 0, 0, 0);
+                try { Win.BringWindowToTop(h); Win.SetForegroundWindow(h); }
+                finally { Win.keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0); }
+            }
+
+            if (i >= 2 && Win.GetForegroundWindow() != h)
+            {
+                // Brief topmost toggle pulls background/Electron windows (like Spotify) above everything cleanly.
+                Win.SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                Win.SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+                Win.BringWindowToTop(h);
+                Win.SetForegroundWindow(h);
+            }
+
             await Task.Delay(60, c);
         }
         return Win.GetForegroundWindow() == h;
