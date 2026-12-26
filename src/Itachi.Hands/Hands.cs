@@ -191,10 +191,16 @@ public sealed partial class HandsService(IPointer? pointer = null)
         if (!await Desk.Focus(window, c)) return new(false, "I couldn't bring that app to the front.");
         var appName = Desk.Name(Desk.Of(window));
         var isSpotify = appName.Contains("spotify", StringComparison.OrdinalIgnoreCase);
-        // 1. Focus search input (native shortcut first, then UIA fallback)
-        if (isSpotify) { await Keys("ctrl+k", window, c); await Task.Delay(180, c); }
-        else if (Browser(window)) { await Keys("ctrl+l", window, c); await Task.Delay(120, c); }
-        else { await Keys("ctrl+k", window, c); await Task.Delay(180, c); }
+        // 1. Focus search input (app-appropriate native shortcut first)
+        var lower = appName.ToLowerInvariant();
+        if (lower.Contains("spotify") || lower.Contains("discord") || lower.Contains("slack") || lower.Contains("notion") || lower.Contains("teams"))
+        { await Keys("ctrl+k", window, c); await Task.Delay(200, c); }
+        else if (lower.Contains("explorer") || lower.Contains("files"))
+        { await Keys("ctrl+e", window, c); await Task.Delay(180, c); }
+        else if (Browser(window))
+        { await Keys("ctrl+f", window, c); await Task.Delay(120, c); }
+        else
+        { await Keys("ctrl+k", window, c); await Task.Delay(150, c); await Keys("ctrl+f", window, c); await Task.Delay(150, c); }
         // 2. Clear any previous/stale text strictly (Ctrl+A -> Backspace)
         await Keys("ctrl+a", window, c);
         await Keys("backspace", window, c);
