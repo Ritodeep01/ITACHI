@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.12.0, December 2026
+
+- **Natural humour & wit:** Updated `Persona()` in `Conversation.cs` so ITACHI uses dry, subtle, human-like wit when the mood is light (never forced during serious, urgent, or error moments). Zero voice/TTS/wake-word routing files changed.
+- **Settings window self-control:** Allowed `HandsService.Guard` and `Tools.Where` to target `ITACHI settings` so ITACHI can tap tabs, toggles, and buttons inside its own settings window while keeping the overlay HUD protected and password/API-key fields strictly off-limits.
+- **Live screenshot vision (`screen_inspect`):** Added on-demand window screenshot capture (`Ocr.CaptureWindowPng`) and `screen_inspect` tool using the owner's existing Gemini API key (free tier compatible, nothing saved to disk).
+
 ## 0.11.2, December 2026
 
 - Advertised `app_search_play`, `window` (`fullscreen`/`maximize`), `hotkey`, and `drag` in Gemini Live `Persona()` so it never refuses in-app search.

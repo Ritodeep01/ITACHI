@@ -33,11 +33,14 @@ public sealed partial class HandsService(IPointer? pointer = null)
     static readonly string[] Protected = ["consent", "credentialuibroker", "logonui", "1password", "bitwarden", "keepass", "keepassxc", "windowssecurity", "sechealthui", "easyanticheat", "beservice", "vgtray", "lockapp"];
     static readonly SemaphoreSlim One = new(1);
 
+    /// <summary>True for ITACHI's own Settings window so safe controls can be tapped while the overlay HUD stays protected.</summary>
+    public static bool IsSettingsWindow(Win32Window w) => w.Title.Equals("ITACHI settings", StringComparison.OrdinalIgnoreCase) || w.App.Equals("ItachiSettings", StringComparison.OrdinalIgnoreCase);
+
     static void Guard(nint h)
     {
         if (!InputArmed) throw new InvalidOperationException("Control of windows is off in this copy of ITACHI.");
         var w = Desk.Of(h);
-        if (Desk.Own.Contains(w.Pid)) throw new InvalidOperationException("That's my own window; only you can press things there.");
+        if (Desk.Own.Contains(w.Pid) && !IsSettingsWindow(w)) throw new InvalidOperationException("That's my own window; only you can press things there.");
         if (w.Path == null) throw new InvalidOperationException("That window runs with higher privileges than mine, so Windows won't let me act on it.");
         if (Protected.Contains(w.App.ToLowerInvariant())) throw new InvalidOperationException($"{Desk.Name(w)} is a protected app, so I leave it to you.");
     }

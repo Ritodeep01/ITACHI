@@ -108,6 +108,30 @@ public static class Ocr
         await using var f = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite); var e = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, f.AsRandomAccessStream()); e.SetSoftwareBitmap(bmp); await e.FlushAsync();
     }
 
+    /// <summary>Captures a single window on demand as a resized PNG byte array (nothing is saved to disk).</summary>
+    public static async Task<byte[]?> CaptureWindowPng(nint window, int maxWidth = 1280, CancellationToken c = default)
+    {
+        if (window == 0 || !Win.GetWindowRect(window, out var b) || b.W < 8 || b.H < 8) return null;
+        int w = Math.Min(b.W, 4096), h = Math.Min(b.H, 4096);
+        var px = await Task.Run(() => Own(window, w, h) ?? Grab(b.Left, b.Top, w, h), c);
+        using var bmp = SoftwareBitmap.CreateCopyFromBuffer(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(px), BitmapPixelFormat.Bgra8, w, h, BitmapAlphaMode.Ignore);
+        using var ms = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        var enc = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ms).AsTask(c);
+        enc.SetSoftwareBitmap(bmp);
+        if (w > maxWidth)
+        {
+            enc.BitmapTransform.ScaledWidth = (uint)maxWidth;
+            enc.BitmapTransform.ScaledHeight = (uint)Math.Max(1, (int)Math.Round(h * maxWidth / (double)w));
+            enc.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Linear;
+        }
+        await enc.FlushAsync().AsTask(c);
+        var bytes = new byte[ms.Size];
+        using var reader = new Windows.Storage.Streams.DataReader(ms.GetInputStreamAt(0));
+        await reader.LoadAsync((uint)bytes.Length).AsTask(c);
+        reader.ReadBytes(bytes);
+        return bytes;
+    }
+
     [DllImport("user32.dll")] static extern bool PrintWindow(nint h, nint dc, uint flags);
     /// <summary>A window's own picture, so nothing lying over it gets in the way. Null when the window won't draw itself.</summary>
     static byte[]? Own(nint h, int w, int hh)
