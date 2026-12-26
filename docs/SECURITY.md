@@ -46,7 +46,7 @@ API keys and account tokens are encrypted with Windows data protection for your 
 
 ## Microphone and screen
 
-- The microphone is closed unless you press `Ctrl+Alt+V` or turn on the wake word, which is off by default. With it on, sound is checked for the name on this PC. Only when the name is heard does sound go to Google, starting about 1.6 seconds before it. The wake word is set to be easily woken, so other talk or a TV can sometimes open a conversation. A mark on ITACHI's line shows whenever it is open.
+- The microphone is closed unless you press `Right Ctrl` or turn on the wake word, which is off by default. With it on, sound is checked for the name on this PC. Only when the name is heard does sound go to Google, starting about 1.6 seconds before it. The wake word is set to be easily woken, so other talk or a TV can sometimes open a conversation. A mark on ITACHI's line shows whenever it is open.
 - Window titles are used in memory to notice what you're doing and are not stored.
 - No screenshots are uploaded. Text recognition runs in Windows.
 - While a recorder is running, the overlay hides itself and the local model leaves the graphics card.

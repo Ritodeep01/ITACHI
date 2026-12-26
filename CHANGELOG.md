@@ -2,6 +2,67 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.11.2, December 2026
+
+- Advertised `app_search_play`, `window` (`fullscreen`/`maximize`), `hotkey`, and `drag` in Gemini Live `Persona()` so it never refuses in-app search.
+- Generalized `SearchAndPlay` native shortcuts (`Ctrl+K` for Spotify/Discord/Slack/Notion/Teams, `Ctrl+E` for File Explorer, `Ctrl+F` for browsers).
+
+## 0.11.1, December 2026
+
+- Added `fullscreen` (`Arrange.Fullscreen`: `F11` with `SW_MAXIMIZE` fallback) to `window` alongside `maximize`.
+- Added `app_search_play` to focus search, clear stale text (`Ctrl+A` → `Backspace`), type exact query, press `Enter`, wait for fresh results, and ignore recent history.
+- Auto-approved safe clipboard, editing, and browser navigation shortcuts (`ctrl+c`, `ctrl+v`, `ctrl+x`, `ctrl+a`, `ctrl+z`, `ctrl+t`, `ctrl+w`, `ctrl+l`, `ctrl+tab`, `alt+left`/`right`, `f5`, `f11`, `esc`, `enter`, `backspace`, `space`). Zero voice/TTS/wake-word files changed.
+
+## 0.11.0, December 2026
+
+- Added `explain_custom` for AI-authored, multi-tab animated visual guides on any topic with optional background photo fetching and live pointer-guided spoken tours.
+
+## 0.10.0, December 2026
+
+- Added safe `hotkey` and `drag` desktop tools with screen-change verification.
+- Added live **Readiness** checklist in **Settings → About**, `itachi-cli doctor` (`data\readiness.json`), and `itachi-cli replay`.
+- Added automatic secret/token/card redaction (`Redact.cs`) before sending screen/web text to online models.
+
+## 0.9.8, December 2026
+
+- Replaced per-call `Answer()` with `AnswerBatch()` in `Live.cs` to eliminate repeated voice confirmations across multi-step actions.
+- Added batched `seconds` (`forward`/`back`) and `steps` (`volume_up`/`volume_down`) parameters to `media`.
+
+## 0.9.7, December 2026
+
+- Fixed missing approval popup cards during Gemini Live voice requests (`k.Show(s)`).
+- Added direct `Subscribe` matching when explicitly ordered by the owner.
+- Updated `Hunt()` to scan the full visible screen first before scrolling (max 2 scrolls, scrolls back up if not found).
+
+## 0.9.6, December 2026
+
+- Eliminated dual-voice overlap with `_liveGate` (`SemaphoreSlim`), stale-session guards (`if (_live != l) return;`), and local TTS skip while Gemini Live is active.
+- Updated `Persona()` and `press` for owner-named non-grave browser buttons (`Subscribe`, `Like`, `Join`).
+
+## 0.9.5, December 2026
+
+- Added `web_search` tool (`google`/`youtube`) and automatic browser fallback in `app_open` for missing desktop apps.
+- Renamed `overlay_close` → `overlay_dismiss` and restored parameterless `Woke()` for full test compatibility (`222 / 222`).
+
+## 0.9.4, December 2026
+
+- Added `overlay_close` tool, refined `show` visual guidance, fast single-pass `Whisper.Wake()` on `Paused` (220 ms gap), and full transformation SFX wait (`6.7 s` Sharingan / `2.1 s` Normal) before voice feedback.
+
+## 0.9.3, December 2026
+
+- Added `sharingan`, `settings_get`, and `settings_set` tools (with credential/taint protection).
+- Fixed dropped Whisper-confirmed wakes (`WokeCore(confirmed: true)`), added Whisper startup pre-warming, and tuned wake defaults (`Boost = 2.8`, `Sure = 0.07`).
+
+## 0.9.2, December 2026
+
+- Added full `media` and `browser` controls, `brightness`, **Preferred browser** and wake-tuning Settings UI, Gemini Live expired-handle recovery, and automated `.github/workflows/release.yml`.
+
+## 0.9.1, December 2026
+
+- Switched to `Itachi`-only hybrid wake word (`Jarvis` removed; 60 token-verified pronunciations + local Whisper fallback).
+- Replaced `Ctrl+Alt+V` with standalone `Right Ctrl` talk hotkey.
+- Added `SafeHome()` URL allowlist, per-turn taint reset (`Run.Turn()`), fallback browser launching, and `settings_open`.
+
 ## 0.9.0, December 2026
 
 First public version.

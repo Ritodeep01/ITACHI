@@ -16,15 +16,21 @@
 
 </div>
 
-> **Custom fork (`v0.11.2`)** based on [techgptoffical/ITACHI](https://github.com/techgptoffical/ITACHI) (MIT licence — see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)).
+> **Custom fork (`v0.11.2`)** based on [techgptoffical/ITACHI](https://github.com/techgptoffical/ITACHI) (MIT licence — see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md)). Selected ideas adapted from [Anil-matcha/open-skydive](https://github.com/Anil-matcha/open-skydive) (MIT licence).
 >
 > **Enhancements in this build:**
-> - **Itachi-only hybrid wake word:** `Jarvis` removed; 60 token-verified `Itachi` pronunciations (English, Japanese, Hindi/Bengali, split-word, and greeting prefixes) + local Whisper (`large-v3-turbo`) fallback. Boost, threshold, and Whisper warm timeout are configurable in **Settings → Voice**.
-> - **Seamless Gemini Live recovery:** Clears stale session-resumption handles automatically on expired sessions.
-> - **Standalone `Right Ctrl` talk hotkey:** Replaces `Ctrl+Alt+V`; preserves `Right Ctrl+<key>` chords.
-> - **Full browser & media controls:** `media` (`play`, `pause`, `next`, `previous`, `fullscreen`, `exit_fullscreen`, `mute`, `volume_up`, `volume_down`, `forward`, `back`, `speed_up`, `speed_down`, `captions`, `theater`, `miniplayer`), `browser` (`new_tab`, `next_tab`, `prev_tab`, `reopen_tab`, `reload`, `back`, `forward`, `address_bar`, `find`, `zoom_in`, `zoom_out`, `zoom_reset`), and a **Preferred browser** setting (`Brave` / `Chrome` / `Edge` / `Firefox`).
-> - **Everyday PC utilities & fixes:** `brightness` (0–100%), `settings_open` (with tab jump & window focus), `SafeHome()` bare-root allowlist, per-turn taint reset (`Run.Turn()`), and fallback browser launching.
-> - **Automated GitHub Releases:** Tagging `v*` triggers `.github/workflows/release.yml` to build, test, and publish `ITACHI-Setup-<version>.exe` + `SHA256.txt`.
+> - **Itachi-only hybrid wake word:** `Jarvis` removed; 60 token-verified `Itachi` pronunciations (English, Japanese, Hindi/Bengali, split-word, and greeting prefixes) + fast single-pass local Whisper (`large-v3-turbo`) fallback triggered on short pauses with startup pre-warming. Boost (`2.8`), threshold (`0.07`), and Whisper warm timeout (`15 min`) are configurable in **Settings → Voice**.
+> - **Standalone `Right Ctrl` talk hotkey:** Replaces `Ctrl+Alt+V` using a low-level keyboard hook that preserves `Right Ctrl+<key>` chords.
+> - **Single-voice audio & seamless Gemini Live recovery:** `_liveGate` + stale-session guards + local TTS skip eliminate voice overlap; `AnswerBatch()` stops repeated tool confirmations; stale session handles auto-clear on expiry.
+> - **Custom animated visual explanations (`explain_custom`):** Multi-tab visual guides on any topic with structured cards, optional background Wikimedia/Openverse photos, live pointer-guided spoken tour, and `overlay_dismiss` to close them by voice.
+> - **Full desktop, browser & media control:**
+>   - `app_search_play`: searches & plays fresh items inside Spotify, Discord, Slack, Notion, Teams, File Explorer, browsers, and desktop apps (clears stale text, waits for fresh results, ignores recent history).
+>   - `window`: `minimize`, `maximize`, `fullscreen` (`F11` + `SW_MAXIMIZE` fallback), `restore`, `left`, `right`, `front`, `close`, `close_tab`.
+>   - `media`: `play`/`pause`/`next`/`previous`/`fullscreen`/`exit_fullscreen`/`mute`/`volume_up`/`volume_down`/`forward`/`back`/`speed_up`/`speed_down`/`captions`/`theater`/`miniplayer` with batched `seconds` & `steps`.
+>   - `browser`: `new_tab`, `next_tab`, `prev_tab`, `reopen_tab`, `reload`, `back`, `forward`, `address_bar`, `find`, `zoom_in`, `zoom_out`, `zoom_reset`, plus **Preferred browser** setting (`Brave`/`Chrome`/`Edge`/`Firefox`).
+>   - `hotkey` (auto-approves safe clipboard/editing/navigation shortcuts like `Ctrl+C`/`V`/`X`/`A`/`Z`/`T`/`W`/`L`/`F5`/`F11`), `drag`, `brightness` (0–100% WMI), `web_search`, `app_open` browser fallback, `settings_open`/`get`/`set`, and `sharingan` (waits full `6.7s` / `2.1s` SFX before speaking).
+> - **Readiness, Replay & Redaction:** Live **Readiness** checklist in **Settings → About**, `itachi-cli doctor` (`data\readiness.json`), `itachi-cli replay`, and automatic secret/token/card redaction (`Redact.cs`) before cloud calls.
+> - **Automated GitHub Releases:** Tagging `v*` triggers `.github/workflows/release.yml` to test, package `ITACHI-Setup-<version>.exe` + source zip + `SHA256.txt`, and publish automatically.
 
 ITACHI plans your day, remembers what you tell it, explains things with pictures, finds and opens files and apps, can press buttons for you, and shows it all in a glass cockpit over your desktop.
 
@@ -53,7 +59,7 @@ It is free and open source. You bring your own AI: an online service with your o
 2. Windows may say **"Windows protected your PC"**, because the installer isn't signed with a paid certificate. Compare the file's SHA-256 with the one in `SHA256.txt` on the same page, then choose *More info*, *Run anyway*. If they differ, don't run it.
 
    ```powershell
-   Get-FileHash .\ITACHI-Setup-0.9.0.exe
+   Get-FileHash .\ITACHI-Setup-0.11.2.exe
    ```
 3. ITACHI opens, and its first page asks for an AI key.
 
@@ -82,7 +88,7 @@ Without the internet: **Settings, Offline** downloads a voice, speech recognitio
 
 | Press | To |
 |---|---|
-| `Ctrl+Alt+V` | talk; press again to stop |
+| `Right Ctrl` | talk; press again to stop (chords like `Right Ctrl+C` still work normally) |
 | `Ctrl+Alt+Space` | type (`Ctrl+Alt+I` if another program uses that) |
 | `Ctrl+Alt+H` | open or close the cockpit |
 | `Ctrl+Alt+X` | dismiss everything and stop speaking |
@@ -100,7 +106,7 @@ Your memory, tasks and keys stay on your PC, in `%LOCALAPPDATA%\Itachi`. What yo
 You need Windows 10 or 11, the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and [Git for Windows](https://git-scm.com/download/win). In Git Bash:
 
 ```bash
-git clone https://github.com/techgptoffical/ITACHI.git
+git clone https://github.com/Ritodeep01/ITACHI.git
 cd ITACHI
 bash scripts/get-models.sh small   # three small voice models, about 20 MB
 ./run.sh                           # builds and starts ITACHI
