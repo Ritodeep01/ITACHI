@@ -18,7 +18,7 @@ public static class Tools
     public static string Doing(string tool) => tool switch
     {
         "web_read" => "Reading a page", "news_search" => "Checking the news", "look_up" => "Looking it up", "github_search" => "Searching GitHub", "app_open" => "Opening an app", "page_open" => "Opening a page", "press" => "Pressing it", "type_text" => "Typing", "screen_look" => "Looking at the screen", "screen_inspect" => "Inspecting the screen visually", "scroll" => "Scrolling", "plan_read" => "Checking your plan", "task_add" or "task_set" => "Updating your tasks",
-        "memory_search" => "Remembering", "memory_save" => "Saving that", "mail_search" or "mail_read" => "Reading your mail", "mail_draft" => "Writing a draft", "calendar_read" => "Checking your calendar", "chat_search" or "chat_read" => "Looking through earlier conversations", "show" => "Putting it on screen", "videos_latest" => "Checking the channel", "media" => "Using the player", "volume" => "Changing the volume", "window" => "Arranging windows", "file_find" => "Looking for the file", "file_open" => "Opening a file", "remind" => "Setting a reminder", "weather" => "Checking the weather", "video_plan" => "Planning the video", _ => "Working on it",
+        "memory_search" => "Remembering", "memory_save" => "Saving that", "brain_list" or "brain_read" => "Checking your Second Brain", "brain_write" => "Saving to your Second Brain", "briefing" => "Preparing your briefing", "voiceprint_status" => "Checking Voiceprint Lock", "mail_search" or "mail_read" => "Reading your mail", "mail_draft" => "Writing a draft", "calendar_read" => "Checking your calendar", "chat_search" or "chat_read" => "Looking through earlier conversations", "show" => "Putting it on screen", "videos_latest" => "Checking the channel", "media" => "Using the player", "volume" => "Changing the volume", "window" => "Arranging windows", "file_find" => "Looking for the file", "file_open" => "Opening a file", "remind" => "Setting a reminder", "weather" => "Checking the weather", "video_plan" => "Planning the video", _ => "Working on it",
     };
 
     /// <summary>Tools that do something to a window, so they are judged by what the owner said.</summary>
@@ -98,6 +98,44 @@ public static class Tools
             {
                 string w = Need(e, "about"), y = Need(e, "key"), v = Need(e, "value"); if (System.Text.RegularExpressions.Regex.IsMatch(y + " " + v, @"password|passcode|otp|\bcvv\b|api.?key|secret|\b\d{12,19}\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) return Task.FromResult("I don't store secrets.");
                 return Act("memory.write", new { w, y, v }, $"Remember {w}: {y}", _ => { var x = k.Memory.Find(w) ?? k.Memory.Entity("topic", w); var (_, conflict) = k.Memory.Learn(x.Id, y, v, run.Tainted ? Certainty.Assumed : Certainty.Proposed, run.Tainted ? .4 : .75, run.Tainted ? Origin.External : Origin.Model, run.Tainted ? "something I read" : "our conversation"); return Task.FromResult(new Outcome(true, conflict != null ? $"That contradicts what I had: {conflict.Current.Value}. I kept the confirmed one; ask which is right." : "Saved.", true)); }, c);
+            }),
+            new("brain_list", "List markdown notes inside ITACHI's local Obsidian-compatible Second Brain folder (AGENTS.md, _context/, read-only _raw/, _research/).", Obj(new { folder = S("optional subfolder, e.g. _context, _raw, or _research") }), (e, _) =>
+            {
+                run.Private = true;
+                return Task.FromResult(SecondBrain.List(k, e.Str("folder")));
+            }),
+            new("brain_read", "Read a markdown note from the local Second Brain folder (e.g. 'AGENTS.md' or '_context/goals.md').", Obj(new { path = S("relative path inside the Second Brain folder") }, "path"), (e, _) =>
+            {
+                run.Private = true;
+                return Task.FromResult(SecondBrain.Read(k, Need(e, "path")));
+            }),
+            new("brain_write", "Create, update, or append a markdown note in the Second Brain (AGENTS.md, _context/, or _research/). Refuses writes to _raw/ and never stores secrets.", Obj(new { path = S("relative markdown path, e.g. '_context/projects.md' or '_research/topic.md'"), content = S("markdown content"), append = new { type = "boolean" } }, "path", "content"), (e, c) =>
+            {
+                if (run.Tainted) return Task.FromResult("NOT DONE. Second Brain notes cannot be modified while reading outside content. Ask the owner to say it directly.");
+                var path = Need(e, "path");
+                var content = Need(e, "content");
+                var append = e.Bool("append") ?? false;
+                return Act("memory.write", new { brain = path, append }, $"{(append ? "Append to" : "Save")} Second Brain note {path}", _ =>
+                {
+                    var res = SecondBrain.Write(k, path, content, append);
+                    return Task.FromResult(new Outcome(!res.StartsWith("NOT DONE.", StringComparison.Ordinal), res, !res.StartsWith("NOT DONE.", StringComparison.Ordinal)));
+                }, c);
+            }),
+            new("briefing", "Give a crisp morning, evening, or status briefing combining weather, today's plan/tasks, pending approvals, PC health (RAM/disk/uptime), and Second Brain stats.", Obj(new { mode = new { type = "string", @enum = new[] { "morning", "evening", "status" } } }), async (e, c) =>
+            {
+                run.Private = true;
+                return await Briefing.Build(k, e.Str("mode") ?? "status", c);
+            }),
+            new("voiceprint_status", "Check or reset the local, zero-cost Voiceprint Lock (speaker verification profile powered by sherpa-onnx).", Obj(new { action = new { type = "string", @enum = new[] { "status", "clear" } } }), (e, _) =>
+            {
+                using var vp = new Voiceprint();
+                if ((e.Str("action") ?? "status").Equals("clear", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (run.Tainted) return Task.FromResult("NOT DONE. Cannot clear voiceprint while reading outside content.");
+                    vp.Clear();
+                    return Task.FromResult("Cleared local voiceprint profile.");
+                }
+                return Task.FromResult(vp.Status());
             }),
             new("explain", "Opens ITACHI's own explainer window on a topic, with pictures, facts and tabs, and starts a spoken tour of it. Use whenever they ask for something in visual style, visually, with pictures, or to be shown and explained a topic.", Obj(new { topic = S("the topic alone, in English, e.g. 'RTX 5060' or 'Taj Mahal'") }, "topic"), async (e, c) =>
             {

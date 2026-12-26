@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.13.0, December 2026
+
+- **Second Brain Markdown Folder (`SecondBrain.cs`):** Added an Obsidian-compatible local Second Brain (`AGENTS.md`, editable `_context\`, strictly read-only `_raw\`, and `_research\`) with path-jailed `brain_list`, `brain_read`, and `brain_write` tools. Tainted turns and secret patterns are blocked automatically.
+- **Morning / Evening / Status Briefing (`Briefing.cs`):** Added the `briefing` tool combining weather (with a 5s timeout so slow networks never lag), open/late tasks, pending approvals, PC health (RAM, free disk, uptime, Core memory), and Second Brain stats.
+- **Voiceprint Lock Foundation (`Voiceprint.cs`):** Added a local, zero-cost speaker verification module powered by the already-installed `sherpa-onnx` 2.0.4 `SpeakerEmbeddingExtractor` and cosine similarity, plus the `voiceprint_status` tool. Opt-in via `models\speaker\*.onnx` and `data\voiceprint.bin`. Zero audio/TTS/wake-word routing files changed.
+
 ## 0.12.1, December 2026
 
 - **Fixed bringing background apps to the front (`Desk.Focus`):** Upgraded Win32 foreground activation in `Win.cs` with `AllowSetForegroundWindow`, dual-thread `AttachThreadInput`, guarded `Alt`-key foreground unlock fallback (when called from a voice/background thread), and a brief `HWND_TOPMOST` / `HWND_NOTOPMOST` + `BringWindowToTop` toggle so background/Electron apps like Spotify reliably come right to the front when opened.
