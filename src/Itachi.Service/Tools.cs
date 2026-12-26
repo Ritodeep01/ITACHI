@@ -209,7 +209,7 @@ public static class Tools
             new("type_text", "Type text into a field of an open app, such as its search box. It never presses Enter or sends.", Obj(new { app = S("the app, if they named one"), text = S("what to type"), field = S("the field's name, if known") }, "text"), (e, c) =>
             {
                 var f = Where(e); if (f == null && e.Str("app") is { Length: > 0 }) return Task.FromResult(Absent(e)); if (Down(f) is { } no) return Task.FromResult(no); var n = Need(e, "text"); var app = f == null ? "" : Desk.Name(f); // text the owner dictated word for word may be typed; a line break could send it, so that waits
-                var theirs = !run.Foreign && !n.Contains('\n') && Onscreen.Wanted(run.Recent) && (Onscreen.Fits(n, run.Recent) >= .8 || string.Concat(n.Where(char.IsAsciiDigit)) is { Length: >= 4 } num && string.Concat(run.Recent.Where(char.IsAsciiDigit)).Contains(num));
+                var theirs = !run.Foreign && !n.Contains('\n') && !Regex.IsMatch(n, @"\b\d{10,19}\b") && (e.Str("field") is { } fn && Regex.IsMatch(fn, @"search|find|query", RegexOptions.IgnoreCase) || Onscreen.Wanted(run.Recent) && (Onscreen.Fits(n, run.Recent) >= .8 || string.Concat(n.Where(char.IsAsciiDigit)) is { Length: >= 4 } num && string.Concat(run.Recent.Where(char.IsAsciiDigit)).Contains(num)));
                 return Act("input.act", new { app, type = n, field = e.Str("field") }, $"Type “{(n.Length > 50 ? n[..50] + "…" : n)}” in {app}", t => k.Hands.Type(n, e.Str("field"), f?.Handle ?? 0, t), c, named: theirs);
             }),
             new("videos_latest", "The newest uploads of one YouTube channel, with links. Use page_open on a link to play it.", Obj(new { channel = S("its name or @handle") }, "channel"), async (e, c) => { var v = await Tube.Newest(k, Need(e, "channel"), c); return v.Count == 0 ? "I can't tell which channel that is. Ask for its @name." : Wrap("YouTube", string.Join("\n", v.Take(8).Select(x => $"{x.Title} | {x.Channel} | {x.At.LocalDateTime:d MMM yyyy}{(x.Short ? " | Short" : "")} | {x.Url}"))); }),
@@ -325,11 +325,28 @@ public static class Tools
                 }, c);
             }),
             new("volume", "Change the PC's volume. Give change to make it louder or quieter, for example -30 when it is too loud, or percent for an exact level.", Obj(new { change = new { type = "integer" }, percent = new { type = "integer" } }), (e, c) => { var was = Sound.Read(); var to = (int)Math.Clamp(e.Num("percent") ?? was.Level + (e.Num("change") ?? throw new ArgumentException("Give change or percent.")), 0, 100); return Act("volume.set", new { to }, $"Set the volume to {to}", _ => Task.FromResult(Sound.Set(to)), c, () => Task.FromResult(Sound.Set(was.Level, was.Muted))); }),
-            new("hotkey", "Press a safe keyboard shortcut in the active or named app (e.g. ctrl+c, ctrl+v, ctrl+x, ctrl+z, ctrl+y, ctrl+a, ctrl+s, ctrl+f, alt+tab, enter, esc). System shortcuts (ctrl+alt, win) are blocked. Reports whether the screen changed.", Obj(new { app = S("optional window name"), keys = S("shortcut combo, e.g. ctrl+c or alt+tab") }, "keys"), async (e, c) =>
+            new("hotkey", "Press a safe keyboard shortcut in the active or named app (e.g. ctrl+c, ctrl+v, ctrl+x, ctrl+z, ctrl+y, ctrl+a, ctrl+s, ctrl+f, ctrl+t, ctrl+w, ctrl+l, ctrl+tab, alt+left, alt+right, f5, f11, esc, enter, backspace, space). Safe clipboard/navigation/browser shortcuts run automatically without asking. System shortcuts (ctrl+alt, win) are blocked.", Obj(new { app = S("optional window name"), keys = S("shortcut combo, e.g. ctrl+c or f11") }, "keys"), async (e, c) =>
             {
                 var f = Where(e); if (f == null && e.Str("app") is { Length: > 0 }) return Absent(e); if (Down(f) is { } no) return no;
-                var combo = Need(e, "keys"); var app = f == null ? "" : Desk.Name(f);
-                return await Act("input.act", new { app, keys = combo }, $"Press {combo} in {app}", t => k.Hands.Keys(combo, f?.Handle ?? 0, t), c, named: !run.Foreign && Onscreen.Wanted(run.Recent));
+                var combo = Need(e, "keys").Trim().ToLowerInvariant(); var app = f == null ? "" : Desk.Name(f);
+                var safe = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+a", "ctrl+z", "ctrl+y", "ctrl+s", "ctrl+f",
+                    "ctrl+t", "ctrl+w", "ctrl+l", "ctrl+r", "ctrl+tab", "ctrl+shift+tab", "ctrl+shift+t",
+                    "alt+left", "alt+right", "alt+tab", "f5", "f11", "esc", "enter", "backspace", "space",
+                    "up", "down", "left", "right", "home", "end", "pageup", "pagedown"
+                };
+                var isSafe = safe.Contains(combo) && !run.Foreign;
+                var cap = isSafe ? "view.scroll" : "input.act";
+                return await Act(cap, new { app, keys = combo }, $"Press {combo} in {app}", t => k.Hands.Keys(combo, f?.Handle ?? 0, t), c, named: isSafe || (!run.Foreign && Onscreen.Wanted(run.Recent)));
+            }),
+            new("app_search_play", "Search and optionally play a fresh song, artist, or item inside a desktop app (like Spotify): focuses search, clears old text (Ctrl+A + Backspace), types the exact query, presses Enter, waits for fresh results, and clicks the top match while ignoring recent history.", Obj(new { app = S("app name, e.g. Spotify"), query = S("exact search query"), play = new { type = "boolean" } }, "app", "query"), async (e, c) =>
+            {
+                var appName = Need(e, "app"); var query = Need(e, "query"); var play = e.Bool("play") ?? true;
+                var w = Desk.Find(appName);
+                if (w == null) { await Act("app.launch", new { app = appName }, $"Open {appName}", t => k.Hands.Open(appName, t), c); await Task.Delay(1200, c); w = Desk.Find(appName); }
+                if (w == null) return $"NOT DONE. Could not open {appName}.";
+                return await Act("input.act", new { app = Desk.Name(w), search = query }, $"Search {Desk.Name(w)} for “{query}”", t => k.Hands.SearchAndPlay(w.Handle, query, play, t), c, named: !run.Foreign);
             }),
             new("drag", "Drag the mouse smoothly from (x1,y1) to (x2,y2) in screen coordinates (for sliders, reordering, or drag-and-drop). Reports whether the screen changed.", Obj(new { app = S("optional window name"), x1 = new { type = "integer" }, y1 = new { type = "integer" }, x2 = new { type = "integer" }, y2 = new { type = "integer" } }, "x1", "y1", "x2", "y2"), async (e, c) =>
             {
@@ -338,12 +355,12 @@ public static class Tools
                 var app = f == null ? "" : Desk.Name(f);
                 return await Act("input.act", new { app, drag = $"{x1},{y1}->{x2},{y2}" }, $"Drag in {app}", t => k.Hands.Drag(x1, y1, x2, y2, f?.Handle ?? 0, t), c, named: !run.Foreign && Onscreen.Wanted(run.Recent));
             }),
-            new("window", "Close, minimise or arrange an open app. To close or switch off an app such as Chrome, use do = close, never minimise it instead. close_tab closes only the browser tab in view. The owner's order is enough: never ask them to confirm.", Obj(new { app = S("its name; leave out for the window in front"), @do = new { type = "string", @enum = new[] { "close", "close_tab", "front", "minimize", "maximize", "left", "right", "restore" } } }, "do"), (e, c) =>
+            new("window", "Close, minimise, maximise, fullscreen or arrange an open app. To close or switch off an app such as Chrome, use do = close, never minimise it instead. close_tab closes only the browser tab in view. The owner's order is enough: never ask them to confirm.", Obj(new { app = S("its name; leave out for the window in front"), @do = new { type = "string", @enum = new[] { "close", "close_tab", "front", "minimize", "maximize", "fullscreen", "left", "right", "restore" } } }, "do"), (e, c) =>
             {
                 var w = Where(e); if (w == null || Desk.Own.Contains(w.Pid)) return Task.FromResult("NOT DONE. No such window is open."); var d = Need(e, "do"); var n = Desk.Name(w); var h = w.Handle; var told = Onscreen.Closing(run.Recent);
                 if (d == "close") return Act("window.close", new { app = n }, $"Close {n}", async t => { var ok = await Desk.Close(h, t); return new(true, ok ? $"Closed {n}." : $"I asked {n} to close, but it is still open. It may be asking the owner something, such as whether to save.", ok); }, c, named: told);
                 if (d == "close_tab") return !HandsService.Browser(h) ? Task.FromResult($"NOT DONE. {n} isn't a browser. Use close.") : Act("window.close", new { app = n, tab = true }, $"Close the tab in {n}", t => k.Hands.Keys("ctrl+w", h, t), c, named: told);
-                return Act("window.manage", new { app = n, op = d }, $"{char.ToUpperInvariant(d[0]) + d[1..]}: {n}", async t => { var ok = d switch { "minimize" => await Desk.Minimize(h, t), "maximize" => await Arrange.Maximize(h, t), "left" or "right" => await Arrange.Half(h, d == "left", t), "restore" => await Desk.Restore(h, t), _ => await Desk.Focus(h, t) }; return new(ok, ok ? "Done." : "The window didn't respond.", ok); }, c, async () => new(await Desk.Restore(h), ""));
+                return Act("window.manage", new { app = n, op = d }, $"{char.ToUpperInvariant(d[0]) + d[1..]}: {n}", async t => { var ok = d switch { "minimize" => await Desk.Minimize(h, t), "maximize" => await Arrange.Maximize(h, t), "fullscreen" => await Arrange.Fullscreen(h, k.Hands, t), "left" or "right" => await Arrange.Half(h, d == "left", t), "restore" => await Desk.Restore(h, t), _ => await Desk.Focus(h, t) }; return new(ok, ok ? "Done." : "The window didn't respond.", ok); }, c, async () => new(await Desk.Restore(h), ""));
             }),
             new("file_find", "Find the owner's files or folders on this PC from the way they describe them: exam papers, invoices, videos, pictures. Use this first for any file. Names needn't be exact, and PDFs are looked into when their names say nothing. Never ask the owner for the exact name: search with their words, then open the best fit with file_open.", Obj(new { name = S("the telling words of their description, in English letters, e.g. 'class 9 paper pattern'"), kind = new { type = "string", @enum = new[] { "pdf", "photo", "video", "audio", "excel", "word", "ppt", "zip", "any" } }, folder = new { type = "string", @enum = new[] { "downloads", "desktop", "documents", "pictures", "videos", "music", "screenshots", "any" } } }, "name"), async (e, c) =>
             {

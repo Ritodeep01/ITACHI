@@ -100,6 +100,20 @@ public static class Arrange
     [StructLayout(LayoutKind.Sequential)] struct MonitorInfo { public int Size; public Box All, Work; public uint Flags; }
 
     public static async Task<bool> Maximize(nint h, CancellationToken c = default) { Win.ShowWindow(h, 3); await Task.Delay(150, c); return IsZoomed(h); }
+    /// <summary>Puts a window in fullscreen using F11 (for browsers/apps) or falls back to maximizing it.</summary>
+    public static async Task<bool> Fullscreen(nint h, HandsService hands, CancellationToken c = default)
+    {
+        if (!await Desk.Focus(h, c)) return false;
+        Win.GetWindowRect(h, out var before);
+        var mi = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        bool hasMon = GetMonitorInfo(MonitorFromWindow(h, 2), ref mi);
+        try { await hands.Keys("f11", h, c); } catch { }
+        await Task.Delay(300, c);
+        Win.GetWindowRect(h, out var after);
+        if (hasMon && after.W >= mi.Work.W && after.H >= mi.Work.H && (after.W != before.W || after.H != before.H)) return true;
+        // Fallback: maximize cleanly for apps that don't respond to F11.
+        return await Maximize(h, c);
+    }
     /// <summary>Half of the screen the window is on. The invisible border Windows keeps around a window is allowed for, so the edges really meet.</summary>
     public static async Task<bool> Half(nint h, bool left, CancellationToken c = default)
     {

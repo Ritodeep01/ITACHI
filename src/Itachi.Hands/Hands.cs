@@ -184,7 +184,59 @@ public sealed partial class HandsService(IPointer? pointer = null)
         return new(true, $"Pressed {combo}.", Snapshot(Win.GetForegroundWindow()) != before, new { combo });
     }
 
-    /// <summary>Drags the mouse smoothly from (x1,y1) to (x2,y2) in screen coordinates and checks whether the screen changed.</summary>
+    /// <summary>Searches inside a desktop app (e.g. Spotify): focuses search, clears old text, types exact query, presses Enter, waits for fresh results, and clicks/plays the top match while ignoring recent history.</summary>
+    public async Task<Outcome> SearchAndPlay(nint window, string query, bool play = true, CancellationToken c = default)
+    {
+        Guard(window);
+        if (!await Desk.Focus(window, c)) return new(false, "I couldn't bring that app to the front.");
+        var appName = Desk.Name(Desk.Of(window));
+        var isSpotify = appName.Contains("spotify", StringComparison.OrdinalIgnoreCase);
+        // 1. Focus search input (native shortcut first, then UIA fallback)
+        if (isSpotify) { await Keys("ctrl+k", window, c); await Task.Delay(180, c); }
+        else if (Browser(window)) { await Keys("ctrl+l", window, c); await Task.Delay(120, c); }
+        else { await Keys("ctrl+k", window, c); await Task.Delay(180, c); }
+        // 2. Clear any previous/stale text strictly (Ctrl+A -> Backspace)
+        await Keys("ctrl+a", window, c);
+        await Keys("backspace", window, c);
+        await Task.Delay(80, c);
+        // 3. Type the exact requested query
+        await One.WaitAsync(c);
+        try
+        {
+            foreach (var part in query.Chunk(24))
+            {
+                var seq = part.SelectMany(ch => new[] { Uni(ch, false), Uni(ch, true) }).ToArray();
+                Win.SendInput((uint)seq.Length, seq, Marshal.SizeOf<Win.INPUT>());
+                await Task.Delay(12, c);
+            }
+        }
+        finally { One.Release(); }
+        await Task.Delay(120, c);
+        // 4. Press Enter and wait for fresh search results (ignore cached/recent items)
+        await Keys("enter", window, c);
+        await Task.Delay(isSpotify ? 1400 : 1100, c);
+        if (!play) return new(true, $"Searched {appName} for “{query}”.", true);
+        // 5. Inspect fresh results and ignore "Recent searches" / "Recently played" sections
+        var sight = await Look(window, c, false, false);
+        var qWords = query.ToLowerInvariant().Split([' ', '-', '_', ',', '.'], StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length >= 2).ToArray();
+        var skip = new Regex(@"\b(recent searches|recently played|clear recent|search|home|library|back|forward|settings|profile|notifications|sign in|log in|upgrade|premium|install)\b", RegexOptions.IgnoreCase);
+        var candidates = sight.Things
+            .Where(t => !string.IsNullOrWhiteSpace(t.Name) && t.Name.Length >= 2 && !skip.IsMatch(t.Name))
+            .Where(t => t.Kind is "button" or "link" or "listitem" or "text" or "custom" || t.Kind.Length > 0)
+            .Select(t => (Target: t, Score: qWords.Count(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase))))
+            .Where(x => x.Score > 0)
+            .OrderByDescending(x => x.Score)
+            .ThenBy(x => x.Target.Y)
+            .ToList();
+        if (candidates.Count > 0)
+        {
+            var pick = candidates[0].Target;
+            var res = await Press(pick, c);
+            return new(res.Ok, $"Searched {appName} for “{query}” and selected “{pick.Name}”.", res.Verified);
+        }
+        return new(true, $"Searched {appName} for “{query}” and waited for fresh results.", false);
+    }
+
     public async Task<Outcome> Drag(int x1, int y1, int x2, int y2, nint window = 0, CancellationToken c = default)
     {
         var h = window != 0 ? window : Win.GetForegroundWindow(); Guard(h);
