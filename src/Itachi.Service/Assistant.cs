@@ -129,6 +129,12 @@ public sealed partial class Assistant(Kernel k)
         switch (i.Name)
         {
             case "resume": k.Guardian.Resume(Origin.Owner); return Say("I'm working again.", "Main wapas kaam par hoon.", "मैं फिर से काम पर हूँ।");
+            case "briefing":
+            {
+                var mode = i["mode"] ?? (now.LocalDateTime.Hour < 12 ? "morning" : now.LocalDateTime.Hour >= 17 ? "evening" : "status");
+                var report = await Briefing.Build(k, mode, c);
+                return new(report, Note(report, "normal", 18), g, "briefing");
+            }
             case "undo":
                 if (!_undo.TryPop(out var u)) return Say("There's nothing to undo.", "Undo karne ko kuch nahi hai.", "वापस करने के लिए कुछ नहीं है।");
                 var uo = await u.Do(); return new(uo.Ok ? L(g, $"Undone: {u.What}.", $"Wapas kar diya: {u.What}.", $"वापस कर दिया: {u.What}।") : uo.Message);

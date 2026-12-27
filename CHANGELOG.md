@@ -2,6 +2,13 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.15.1, December 2026
+
+- **Phase A — Critical Fixes (AI Brain, Briefing, Overlay Close):**
+  - Replaced dead `gemini-2.0-flash` fallback in `Cloud.cs` with a live multi-model chain (`gemini-2.5-flash-lite` → `gemini-3.1-flash-lite` → `gemini-3.5-flash-lite` → `gemini-3-flash-preview` → `gemini-flash-lite-latest` → `gemini-2.5-flash`) triggered on **both `404` and `5xx`**.
+  - Added instant local `briefing` intent routing in `Intents.cs` / `Assistant.cs` (runs `Briefing.Build()` directly with zero cloud dependency).
+  - Fixed `"close the visual window"` by adding `visual`, `explainer`, `guide`, `overlay`, and `presentation` to the `panels` close pattern.
+
 ## 0.15.0, December 2026
 
 - **Rebuilt local desktop app control engine (`DesktopDirect.cs`):** Compound desktop & browser commands now execute **instantly and 100% locally** before calling any cloud LLM — zero waiting on Gemini outages or 503s:

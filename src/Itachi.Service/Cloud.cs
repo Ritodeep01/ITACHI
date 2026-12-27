@@ -38,7 +38,8 @@ public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) :
     public static bool Away(Settings s) => s.Flag("mind.cloud") && !s.Flag("cloud.private") && !(s.Get("cloud.provider", "gemini") == "custom" && Here(s.Get("cloud.url", "")));
     /// <summary>May it see mail, chats and memory? Only if it runs on this PC, or the owner said so in settings.</summary>
     public bool Private => settings.Flag("cloud.private") || Chosen.Id == "custom" && Here(Base(Chosen));
-    public string Model(Provider p) => settings.Get("cloud.model." + p.Id) is { Length: > 0 } m ? m : p.Id == "gemini" ? settings.Get("gemini.model", "gemini-2.5-flash") : "";
+    static readonly string[] GeminiFallbacks = ["gemini-2.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-2.5-flash"];
+    public string Model(Provider p) => settings.Get("cloud.model." + p.Id) is { Length: > 0 } m ? m : p.Id == "gemini" ? settings.Get("gemini.model", "gemini-2.5-flash-lite") : "";
     public bool Ready(Provider p) => Base(p).Length > 0 && (p.Id == "custom" || secrets.Has(p.Secret)) && Model(p).Length > 0;
     long Today => Provider.All.Sum(p => usage.Requests(p.Id));
     public bool Available => settings.Flag("mind.cloud") && Ready(Chosen) && DateTime.UtcNow > _rest && Today < settings.Number("cloud.day", settings.Number("gemini.day", 200));
@@ -57,7 +58,8 @@ public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) :
     async Task<JsonElement> Chat(Provider p, JsonArray messages, JsonArray? tools, bool deep, int maxTokens, JsonNode? schema, bool must, CancellationToken c)
     {
         var model = Model(p); if (model.Length == 0) throw new InvalidOperationException($"No model is chosen for {p.Name}. Open settings, AI.");
-        var retried5xx = false; var triedFallback = false;
+        var retried5xx = false; var fallbackIdx = 0;
+        var triedModels = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { model };
         // Services differ in which options they accept. What one refuses is left out from then on, for that model.
         for (int i = 0; ; i++)
         {
@@ -77,16 +79,20 @@ public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) :
             }
             var why = await r.Content.ReadAsStringAsync(c); var refused = (int)r.StatusCode is 400 or 422 && i < 4 ? new[] { "reasoning_effort", "response_format", "tool_choice", "max_tokens" }.FirstOrDefault(o => body.ContainsKey(o) && (why.Contains(o) || o == "response_format" && why.Contains("schema"))) : null;
             if (refused != null) { lock (_without) _without.Add($"{p.Id}/{model}/{refused}"); continue; }
-            if ((int)r.StatusCode >= 500)
+            if ((int)r.StatusCode is 404 or >= 500)
             {
-                if (!retried5xx) { retried5xx = true; await Task.Delay(600, c); continue; }
-                if (p.Id == "gemini" && !triedFallback)
+                if ((int)r.StatusCode >= 500 && !retried5xx) { retried5xx = true; await Task.Delay(500, c); continue; }
+                if (p.Id == "gemini")
                 {
-                    triedFallback = true;
-                    model = model.Equals("gemini-2.5-flash", StringComparison.OrdinalIgnoreCase) ? "gemini-2.0-flash" : "gemini-2.5-flash";
-                    continue;
+                    while (fallbackIdx < GeminiFallbacks.Length && triedModels.Contains(GeminiFallbacks[fallbackIdx])) fallbackIdx++;
+                    if (fallbackIdx < GeminiFallbacks.Length)
+                    {
+                        model = GeminiFallbacks[fallbackIdx++];
+                        triedModels.Add(model);
+                        continue;
+                    }
                 }
-                _rest = DateTime.UtcNow.AddSeconds(10);
+                if ((int)r.StatusCode >= 500) _rest = DateTime.UtcNow.AddSeconds(10);
                 throw new HttpRequestException(Explain(p, (int)r.StatusCode, why));
             }
             if ((int)r.StatusCode == 429) _rest = DateTime.UtcNow.AddMinutes(2);

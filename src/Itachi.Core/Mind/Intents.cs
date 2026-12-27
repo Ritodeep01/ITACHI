@@ -126,11 +126,12 @@ public static class Router
         ("remember", @"^(?<fact>my [\w ]{2,30}'s [\w ]{2,24} (is|are) [^?]+?)[.!]*$"), // a stated attribute, not a complaint like "my PC is slow"
         ("correct", @"^(actually|correction|no,? actually|galat,?)[ :,]+(?<fact>.+)$"),
         ("recall", @"^(what do you (know|remember) about|what did (i|we) (say|decide) about|do you remember|tumhe yaad hai)\s*(?<topic>.*?)\??$"),
+        ("briefing", @"^(please )?(give me |run |show |start )?(my |the |a )?(?<mode>morning|evening|daily|status)?\s*briefing[.!?]*$"),
         ("status", @"^(status|system status|how are you( doing)?|are you (there|online|working)|kaise ho|कैसे हो|sab theek)\??[.!]*$"),
         ("help", @"^(help|what can you do|commands|(tum )?kya kar sakte ho|(तुम )?क्या कर सकते हो)\??$"),
         ("panels", @"^(please )?(?<all>close|hide|clear|dismiss|remove)( all| every)?( of)?( the| my| your)? ?(everything|all|windows|panels|screen)( please)?[.!]*$|^(?<all>sab|saari|सब|सारी) (windows? |विंडो )?(band|hata|बंद|हटा) ?(karo|kar do|o|do|करो|कर दो|ओ|दो)?[.!]*$"),
         ("panels", @"^(please )?(?<last>close|hide|dismiss)( this| that| the| the last)? (window|panel)[.!]*$|^(?<last>ye|yeh|यह|ये) (window |विंडो )?(band|hata|बंद|हटा) ?(karo|kar do|o|do|करो|कर दो|ओ|दो)?[.!]*$"),
-        ("panels", @"^(please )?(?<shut>close|hide|dismiss)( the| my)? (?<kind>system|today|knowledge|research|task|answer|prototype controls?|controls)( status| awareness)?( window| panel)?[.!]*$"),
+        ("panels", @"^(please )?(?<shut>close|hide|dismiss)( the| my)? (?<kind>system|today|knowledge|research|task|answer|visual|explainer|guide|overlay|presentation|prototype controls?|controls)( status| awareness| representation)?( window| panel)?[.!]*$"),
         ("panels", @"^(please )?(?<open>show|open)( me)?( the| my)? (?<kind>system|prototype controls?|controls)( status| awareness)?( window| panel)?[.!]*$"),
         ("hide", @"^(hide|dismiss|go away|close( it| this)?|chhupo|hat jao|हट जाओ|that'?s all|thanks?( you)?|shukriya|dhanyavaad|धन्यवाद|शुक्रिया)[.!]*$"),
     }).Concat(Daily.Last).Concat(new (string, string)[]
