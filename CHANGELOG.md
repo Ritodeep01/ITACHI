@@ -2,6 +2,13 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.15.2, December 2026
+
+- **Phase B & C — Explainer Polish & DB Hygiene:**
+  - `case "explain"` now returns a crisp spoken/text summary with the guide title and tab names instead of blank `""`.
+  - `case "panels"` now broadcasts `clear` for visual/explainer/guide/overlay/presentation closes and returns a clear confirmation (`"Closed the visual overlay."`).
+  - `Guardian.Pending()` now automatically sweeps expired approval rows to `status='expired'` so `itachi.db` never accumulates stale pending rows.
+
 ## 0.15.1, December 2026
 
 - **Phase A — Critical Fixes (AI Brain, Briefing, Overlay Close):**

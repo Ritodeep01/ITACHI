@@ -290,13 +290,18 @@ public sealed partial class Assistant(Kernel k)
             {
                 // With none of my own windows open, "close this window" can only mean the one you are using.
                 if (i["last"] != null && k.Panels == 0) return await Window(new("window", g, new() { ["op"] = "close", ["app"] = "this" }), text, g, c);
-                var kind = i["kind"]?.ToLowerInvariant() switch { null => "", "task" => "steps", var x when x.Contains("control") => "review", var x => x };
-                k.Pipe.Broadcast("panels", new { op = i["all"] != null ? "clear.all" : i["last"] != null ? "close.last" : i["shut"] != null ? "shut." + kind : "open." + kind }); return new("");
+                var rawKind = i["kind"]?.ToLowerInvariant() ?? "";
+                var kind = rawKind switch { "task" => "steps", var x when x.Contains("control") => "review", "visual" or "explainer" or "guide" or "overlay" or "presentation" => "knowledge", var x => x };
+                if (i["all"] != null || rawKind is "visual" or "explainer" or "guide" or "overlay" or "presentation") k.Pipe.Broadcast("clear");
+                k.Pipe.Broadcast("panels", new { op = i["all"] != null ? "clear.all" : i["last"] != null ? "close.last" : i["shut"] != null ? "shut." + kind : "open." + kind });
+                return new(i["shut"] != null || i["all"] != null || i["last"] != null ? L(g, "Closed the visual overlay.", "Visual window band kar di.", "विज़ुअल विंडो बंद कर दी।") : "", null, g, "panels");
             }
             case "hide": k.Pipe.Broadcast("clear"); return new("");
             case "explain":
             {
-                var g0 = await k.Explainer.Show(i["topic"]!, c); if (g0 == null) return new(L(g, $"I found nothing on “{i["topic"]}” to show you.", $"“{i["topic"]}” par kuch nahi mila.", $"“{i["topic"]}” पर कुछ नहीं मिला।"), null, g, Ok: false); if (k.Voice != null) _ = k.Voice.Tour((0, -1), g); return new("", null, g);
+                var g0 = await k.Explainer.Show(i["topic"]!, c); if (g0 == null) return new(L(g, $"I found nothing on “{i["topic"]}” to show you.", $"“{i["topic"]}” par kuch nahi mila.", $"“{i["topic"]}” पर कुछ नहीं मिला।"), null, g, Ok: false); if (k.Voice != null) _ = k.Voice.Tour((0, -1), g);
+                var tabNames = string.Join(", ", g0.Tabs.Select(t => t.Name));
+                return new(L(g, $"Opened visual guide for “{g0.Title}” with {g0.Tabs.Length} tabs: {tabNames}.", $"“{g0.Title}” ki visual guide khol di ({g0.Tabs.Length} tabs: {tabNames}).", $"“{g0.Title}” की विज़ुअल गाइड खोल दी ({g0.Tabs.Length} टैब: {tabNames})।"), null, g, "explain");
             }
             case "knowledge":
             {

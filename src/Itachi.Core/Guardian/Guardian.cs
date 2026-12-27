@@ -128,7 +128,11 @@ public sealed class GuardianService(Db db, EventLog events, Settings settings, I
     }
 
     static Approval Map(Row r) => new(r.Str("id"), r.Str("capability"), r.Str("args"), r.Str("summary"), r.Str("reason"), r.Enum<Origin>("origin"), r.Str("status"), r.Time("created"), r.Time("expires"));
-    public List<Approval> Pending() => db.Query("SELECT * FROM approvals WHERE status='pending' AND expires>$now ORDER BY created", new { now = clock.Now }, Map);
+    public List<Approval> Pending()
+    {
+        db.Exec("UPDATE approvals SET status='expired' WHERE status='pending' AND expires<=$now", new { now = clock.Now });
+        return db.Query("SELECT * FROM approvals WHERE status='pending' AND expires>$now ORDER BY created", new { now = clock.Now }, Map);
+    }
 
     public Approval? Decide(string id, bool yes, Origin by)
     {
