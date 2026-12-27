@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.14.4, December 2026
+
+- **Resilient CloudMind retries & fallback (`Cloud.cs`):** Lowered HTTP timeout from `120s` → `25s`, added one fast retry (`600 ms`) on transient `5xx` errors, added automatic Gemini model fallback (`gemini-2.5-flash` ↔ `gemini-2.0-flash`) when the primary model returns `503`, and shortened the `5xx` cooldown from `2 min` → `10s` (`429` rate limits keep `2 min`).
+
 ## 0.14.3, December 2026
 
 - **Fixed Autonomous browser & desktop auto-approval:** In `Autonomous` mode, ordinary non-grave clicks and typing (`press`, `type_text`) now execute automatically without approval popups—even right after `screen_look`—across Brave, Chrome, Edge, Spotify, Antigravity, and all desktop apps. Hostile external content (`run.Foreign`), passwords, payments, deletions, sending, publishing, and installing remain strictly gated.

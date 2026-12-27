@@ -28,7 +28,7 @@ public sealed record Provider(string Id, string Name, string Base, string KeyPag
 /// <summary>The online AI the owner chose, used only with their key and only while they allow cloud thinking.</summary>
 public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) : IMind
 {
-    readonly HttpClient _http = new(new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = TimeSpan.FromMinutes(2) }; DateTime _rest; readonly HashSet<string> _without = [];
+    readonly HttpClient _http = new(new SocketsHttpHandler { AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = TimeSpan.FromSeconds(25) }; DateTime _rest; readonly HashSet<string> _without = [];
     public Provider Chosen => Provider.Of(settings.Get("cloud.provider", "gemini")) ?? Provider.All[0];
     public string Id => Chosen.Id;
     string Base(Provider p) => (p.Id == "custom" ? settings.Get("cloud.url", "") : p.Base).TrimEnd('/');
@@ -57,6 +57,7 @@ public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) :
     async Task<JsonElement> Chat(Provider p, JsonArray messages, JsonArray? tools, bool deep, int maxTokens, JsonNode? schema, bool must, CancellationToken c)
     {
         var model = Model(p); if (model.Length == 0) throw new InvalidOperationException($"No model is chosen for {p.Name}. Open settings, AI.");
+        var retried5xx = false; var triedFallback = false;
         // Services differ in which options they accept. What one refuses is left out from then on, for that model.
         for (int i = 0; ; i++)
         {
@@ -76,7 +77,20 @@ public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) :
             }
             var why = await r.Content.ReadAsStringAsync(c); var refused = (int)r.StatusCode is 400 or 422 && i < 4 ? new[] { "reasoning_effort", "response_format", "tool_choice", "max_tokens" }.FirstOrDefault(o => body.ContainsKey(o) && (why.Contains(o) || o == "response_format" && why.Contains("schema"))) : null;
             if (refused != null) { lock (_without) _without.Add($"{p.Id}/{model}/{refused}"); continue; }
-            if ((int)r.StatusCode is 429 or >= 500) _rest = DateTime.UtcNow.AddMinutes(2); throw new HttpRequestException(Explain(p, (int)r.StatusCode, why));
+            if ((int)r.StatusCode >= 500)
+            {
+                if (!retried5xx) { retried5xx = true; await Task.Delay(600, c); continue; }
+                if (p.Id == "gemini" && !triedFallback)
+                {
+                    triedFallback = true;
+                    model = model.Equals("gemini-2.5-flash", StringComparison.OrdinalIgnoreCase) ? "gemini-2.0-flash" : "gemini-2.5-flash";
+                    continue;
+                }
+                _rest = DateTime.UtcNow.AddSeconds(10);
+                throw new HttpRequestException(Explain(p, (int)r.StatusCode, why));
+            }
+            if ((int)r.StatusCode == 429) _rest = DateTime.UtcNow.AddMinutes(2);
+            throw new HttpRequestException(Explain(p, (int)r.StatusCode, why));
         }
     }
 
