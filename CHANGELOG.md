@@ -2,6 +2,14 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.14.1, December 2026
+
+- **Fixed browser vs. desktop app confusion & random wrong-window clicks:**
+  - `Where(e)` in `Tools.cs` now always prefers the live foreground window (`Desk.Working()`) instead of clinging to a stale 20-second `run.Window` cache after you switch apps.
+  - `HandsService.Numbered(n, expectedWindow)` in `Sight.cs` verifies the element's window handle matches the current target window, and `app_open` clears cached `screen_look` numbers (`ClearSight()`), preventing clicks on stale buttons from a previous app.
+  - `screen_look` now explicitly labels each window as **`[BROWSER]`** or **`[DESKTOP APP]`** with its exact app name and title so the model never mixes up browser vs. app controls.
+  - `media` no longer silently hijacks a background browser when a desktop app (like Spotify) is active.
+
 ## 0.14.0, December 2026
 
 - **Multi-Step Goal Mode (`GoalMode.cs`):** Added `goal_start`, `goal_step`, `goal_status`, and `goal_stop` tools with local `data\goal.json` persistence, auto-advancing step tracking, and live HUD progress cards.

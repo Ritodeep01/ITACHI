@@ -48,8 +48,19 @@ public sealed partial class HandsService
     /// <summary>An app that is asleep or busy can leave a question about its contents unanswered for a minute. After a few seconds it is given up, and the window's picture is read instead.</summary>
     public static async Task<List<T>?> Within<T>(Func<List<T>> ask, int ms, CancellationToken c) { try { return await Task.Run(ask, c).WaitAsync(TimeSpan.FromMilliseconds(ms), c); } catch (TimeoutException) { return null; } }
 
+    /// <summary>Clears cached screen_look numbers so controls from a previous app can never be pressed by mistake.</summary>
+    public void ClearSight() => _sight = null;
+
     /// <summary>The thing with that number in the last look, if the same window is still showing it.</summary>
-    public Target? Numbered(int n) => _sight is { } s && DateTime.UtcNow - s.At < TimeSpan.FromMinutes(3) && n >= 1 && n <= s.All.Count ? s.All[n - 1] is { Element: not null } t ? Still(t) ? t : Again(t) : Win.IsWindow(s.Window) ? s.All[n - 1] : null : null;
+    public Target? Numbered(int n, nint expectedWindow = 0) =>
+        _sight is { } s
+        && (expectedWindow == 0 || s.Window == expectedWindow)
+        && DateTime.UtcNow - s.At < TimeSpan.FromMinutes(3)
+        && n >= 1 && n <= s.All.Count
+            ? s.All[n - 1] is { Element: not null } t
+                ? Still(t) ? t : Again(t)
+                : Win.IsWindow(s.Window) ? s.All[n - 1] : null
+            : null;
 
     /// <summary>The same thing at its new place, when a window has moved its contents since it was seen.</summary>
     static Target? Again(Target t)
