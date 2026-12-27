@@ -2,6 +2,16 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.15.0, December 2026
+
+- **Rebuilt local desktop app control engine (`DesktopDirect.cs`):** Compound desktop & browser commands now execute **instantly and 100% locally** before calling any cloud LLM — zero waiting on Gemini outages or 503s:
+  - `open <app> and type <text> [and press enter]`
+  - `type <text> in <app> [and press enter]` / `type <text>`
+  - `open <app> and play/search <query>` / `play/search <query> on/in <app>` (full closed-loop `SearchAndPlay` with GSMTC + WASAPI verification)
+  - `press <shortcut/key> [in <app>]`
+  - `click/tap <label> [in <app>]` (non-grave controls)
+- **Switched default Gemini model** from stalled `gemini-flash-latest` alias to `gemini-2.5-flash`.
+
 ## 0.14.4, December 2026
 
 - **Resilient CloudMind retries & fallback (`Cloud.cs`):** Lowered HTTP timeout from `120s` → `25s`, added one fast retry (`600 ms`) on transient `5xx` errors, added automatic Gemini model fallback (`gemini-2.5-flash` ↔ `gemini-2.0-flash`) when the primary model returns `503`, and shortened the `5xx` cooldown from `2 min` → `10s` (`429` rate limits keep `2 min`).
