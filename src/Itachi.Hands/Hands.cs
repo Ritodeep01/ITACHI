@@ -187,27 +187,35 @@ public sealed partial class HandsService(IPointer? pointer = null)
         return new(true, $"Pressed {combo}.", Snapshot(Win.GetForegroundWindow()) != before, new { combo });
     }
 
-    /// <summary>Searches inside a desktop app (e.g. Spotify): focuses search, clears old text, types exact query, presses Enter, waits for fresh results, and clicks/plays the top match while ignoring recent history.</summary>
+    /// <summary>Searches inside a desktop app or browser (Spotify, YouTube, VLC, etc.): focuses search, clears old text, types exact query, presses Enter, waits for fresh results, clicks Play / top match, verifies real playback via GSMTC + WASAPI peak meter, retries ONCE if needed, and reports honestly.</summary>
     public async Task<Outcome> SearchAndPlay(nint window, string query, bool play = true, CancellationToken c = default)
     {
         Guard(window);
         if (!await Desk.Focus(window, c)) return new(false, "I couldn't bring that app to the front.");
         var appName = Desk.Name(Desk.Of(window));
-        var isSpotify = appName.Contains("spotify", StringComparison.OrdinalIgnoreCase);
-        // 1. Focus search input (app-appropriate native shortcut first)
         var lower = appName.ToLowerInvariant();
+        var isSpotify = lower.Contains("spotify");
+        var isBrowser = Browser(window);
+        var sourceHint = isSpotify ? "spotify" : isBrowser ? Desk.Of(window).App : appName.Split(' ')[0];
+        var beforeMedia = play ? await Verify.MediaState(sourceHint) : new PlaybackSnapshot(false, "", "", "", 0f);
+
+        // 1. Focus search input (app-appropriate native shortcut first)
         if (lower.Contains("spotify") || lower.Contains("discord") || lower.Contains("slack") || lower.Contains("notion") || lower.Contains("teams"))
-        { await Keys("ctrl+k", window, c); await Task.Delay(200, c); }
+        { await Keys("ctrl+k", window, c); await Task.Delay(220, c); }
         else if (lower.Contains("explorer") || lower.Contains("files"))
         { await Keys("ctrl+e", window, c); await Task.Delay(180, c); }
-        else if (Browser(window))
+        else if (isBrowser && Win.Title(window).Contains("youtube", StringComparison.OrdinalIgnoreCase))
+        { await Keys("/", window, c); await Task.Delay(150, c); }
+        else if (isBrowser)
         { await Keys("ctrl+f", window, c); await Task.Delay(120, c); }
         else
         { await Keys("ctrl+k", window, c); await Task.Delay(150, c); await Keys("ctrl+f", window, c); await Task.Delay(150, c); }
+
         // 2. Clear any previous/stale text strictly (Ctrl+A -> Backspace)
         await Keys("ctrl+a", window, c);
         await Keys("backspace", window, c);
         await Task.Delay(80, c);
+
         // 3. Type the exact requested query
         await One.WaitAsync(c);
         try
@@ -221,29 +229,63 @@ public sealed partial class HandsService(IPointer? pointer = null)
         }
         finally { One.Release(); }
         await Task.Delay(120, c);
+
         // 4. Press Enter and wait for fresh search results (ignore cached/recent items)
         await Keys("enter", window, c);
-        await Task.Delay(isSpotify ? 1400 : 1100, c);
+        await Task.Delay(isSpotify ? 1600 : 1300, c);
         if (!play) return new(true, $"Searched {appName} for “{query}”.", true);
+
         // 5. Inspect fresh results and ignore "Recent searches" / "Recently played" sections
         var sight = await Look(window, c, false, false);
-        var qWords = query.ToLowerInvariant().Split([' ', '-', '_', ',', '.'], StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length >= 2).ToArray();
+        var qWords = query.ToLowerInvariant()
+            .Split([' ', '-', '_', ',', '.'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w.Length >= 2 && w is not ("play" or "song" or "songs" or "hit" or "hits" or "all" or "music" or "video"))
+            .ToArray();
         var skip = new Regex(@"\b(recent searches|recently played|clear recent|search|home|library|back|forward|settings|profile|notifications|sign in|log in|upgrade|premium|install)\b", RegexOptions.IgnoreCase);
-        var candidates = sight.Things
-            .Where(t => !string.IsNullOrWhiteSpace(t.Name) && t.Name.Length >= 2 && !skip.IsMatch(t.Name))
-            .Where(t => t.Kind is "button" or "link" or "listitem" or "text" or "custom" || t.Kind.Length > 0)
-            .Select(t => (Target: t, Score: qWords.Count(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase))))
+        var playBtn = new Regex(@"^play\b", RegexOptions.IgnoreCase);
+
+        // Prefer explicit "Play <matching title>" button first, then top matching result.
+        var playMatch = sight.Things
+            .Where(t => t.Kind == "button" && !string.IsNullOrWhiteSpace(t.Name) && playBtn.IsMatch(t.Name) && !skip.IsMatch(t.Name))
+            .Select(t => (Target: t, Score: qWords.Length == 0 ? 1 : qWords.Count(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase))))
             .Where(x => x.Score > 0)
             .OrderByDescending(x => x.Score)
             .ThenBy(x => x.Target.Y)
-            .ToList();
-        if (candidates.Count > 0)
-        {
-            var pick = candidates[0].Target;
-            var res = await Press(pick, c);
-            return new(res.Ok, $"Searched {appName} for “{query}” and selected “{pick.Name}”.", res.Verified);
-        }
-        return new(true, $"Searched {appName} for “{query}” and waited for fresh results.", false);
+            .Select(x => x.Target)
+            .FirstOrDefault();
+
+        var bestMatch = playMatch ?? sight.Things
+            .Where(t => !string.IsNullOrWhiteSpace(t.Name) && t.Name.Length >= 2 && !skip.IsMatch(t.Name))
+            .Select(t => (Target: t, Score: qWords.Length == 0 ? 1 : qWords.Count(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase))))
+            .Where(x => x.Score > 0)
+            .OrderByDescending(x => x.Score)
+            .ThenBy(x => x.Target.Kind == "button" ? 0 : x.Target.Kind == "link" ? 1 : 2)
+            .ThenBy(x => x.Target.Y)
+            .Select(x => x.Target)
+            .FirstOrDefault();
+
+        if (bestMatch != null) await Press(bestMatch, c);
+
+        // 6. Mandatory closed-loop playback verification (GSMTC Playing + WASAPI peak meter)
+        var verified = await Verify.Playback(query, beforeMedia.Title, sourceHint, TimeSpan.FromMilliseconds(3500), c);
+        if (verified.Ok)
+            return new(true, $"Now playing “{(verified.NowPlaying.Length > 0 ? verified.NowPlaying : query)}” in {appName}.", true, new { verified.NowPlaying, verified.Peak, verified.TitleMatched });
+
+        // 7. Targeted retry ONCE: look for a visible Play button on the results/track page, else press Enter/Space
+        var retrySight = await Look(window, c, false, false);
+        var retryPlay = retrySight.Things
+            .Where(t => t.Kind == "button" && !string.IsNullOrWhiteSpace(t.Name) && playBtn.IsMatch(t.Name) && !skip.IsMatch(t.Name))
+            .OrderBy(t => t.Y)
+            .FirstOrDefault();
+        if (retryPlay != null) await Press(retryPlay, c);
+        else { await Keys("enter", window, c); await Task.Delay(250, c); await Keys("space", window, c); }
+
+        verified = await Verify.Playback(query, beforeMedia.Title, sourceHint, TimeSpan.FromMilliseconds(3000), c);
+        if (verified.Ok)
+            return new(true, $"Now playing “{(verified.NowPlaying.Length > 0 ? verified.NowPlaying : query)}” in {appName}.", true, new { verified.NowPlaying, verified.Peak, verified.TitleMatched, retried = true });
+
+        // 8. Honest failure — NEVER fake success!
+        return new(false, $"I opened {appName} and searched “{query}”, but playback hasn't started yet.", false, new { verified.Reason, verified.NowPlaying, verified.Peak });
     }
 
     public async Task<Outcome> Drag(int x1, int y1, int x2, int y2, nint window = 0, CancellationToken c = default)

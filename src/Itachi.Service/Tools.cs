@@ -497,7 +497,16 @@ public static class Tools
                 };
                 var isSafe = safe.Contains(combo) && !run.Foreign;
                 var cap = isSafe ? "view.scroll" : "input.act";
-                return await Act(cap, new { app, keys = combo }, $"Press {combo} in {app}", t => k.Hands.Keys(combo, f?.Handle ?? 0, t), c, named: isSafe || (!run.Foreign && Onscreen.Wanted(run.Recent)));
+                var clipBefore = combo == "ctrl+c" ? Verify.ClipboardText() : null;
+                var res = await Act(cap, new { app, keys = combo }, $"Press {combo} in {app}", t => k.Hands.Keys(combo, f?.Handle ?? 0, t), c, named: isSafe || (!run.Foreign && Onscreen.Wanted(run.Recent)));
+                if (combo == "ctrl+c" && !res.StartsWith("NOT DONE.", StringComparison.Ordinal) && !res.StartsWith("Waiting", StringComparison.Ordinal))
+                {
+                    await Task.Delay(120, c);
+                    var clipAfter = Verify.ClipboardText();
+                    if (clipAfter != null && clipAfter == clipBefore)
+                        return $"Pressed ctrl+c in {app}, but the clipboard text did not change (nothing new may have been selected).";
+                }
+                return res;
             }),
             new("app_search_play", "Search and optionally play a fresh song, artist, or item inside a desktop app (like Spotify): focuses search, clears old text (Ctrl+A + Backspace), types the exact query, presses Enter, waits for fresh results, and clicks the top match while ignoring recent history.", Obj(new { app = S("app name, e.g. Spotify"), query = S("exact search query"), play = new { type = "boolean" } }, "app", "query"), async (e, c) =>
             {
@@ -519,7 +528,7 @@ public static class Tools
                 var w = Where(e); if (w == null || Desk.Own.Contains(w.Pid)) return Task.FromResult("NOT DONE. No such window is open."); var d = Need(e, "do"); var n = Desk.Name(w); var h = w.Handle; var told = Onscreen.Closing(run.Recent);
                 if (d == "close") return Act("window.close", new { app = n }, $"Close {n}", async t => { var ok = await Desk.Close(h, t); return new(true, ok ? $"Closed {n}." : $"I asked {n} to close, but it is still open. It may be asking the owner something, such as whether to save.", ok); }, c, named: told);
                 if (d == "close_tab") return !HandsService.Browser(h) ? Task.FromResult($"NOT DONE. {n} isn't a browser. Use close.") : Act("window.close", new { app = n, tab = true }, $"Close the tab in {n}", t => k.Hands.Keys("ctrl+w", h, t), c, named: told);
-                return Act("window.manage", new { app = n, op = d }, $"{char.ToUpperInvariant(d[0]) + d[1..]}: {n}", async t => { var ok = d switch { "minimize" => await Desk.Minimize(h, t), "maximize" => await Arrange.Maximize(h, t), "fullscreen" => await Arrange.Fullscreen(h, k.Hands, t), "left" or "right" => await Arrange.Half(h, d == "left", t), "restore" => await Desk.Restore(h, t), _ => await Desk.Focus(h, t) }; return new(ok, ok ? "Done." : "The window didn't respond.", ok); }, c, async () => new(await Desk.Restore(h), ""));
+                return Act("window.manage", new { app = n, op = d }, $"{char.ToUpperInvariant(d[0]) + d[1..]}: {n}", async t => { var ok = d switch { "minimize" => await Desk.Minimize(h, t), "maximize" => await Arrange.Maximize(h, t) && Verify.IsZoomed(h), "fullscreen" => await Arrange.Fullscreen(h, k.Hands, t), "left" or "right" => await Arrange.Half(h, d == "left", t), "restore" => await Desk.Restore(h, t), _ => await Desk.Focus(h, t) }; return new(ok, ok ? "Done." : d == "maximize" ? $"{n} did not maximize." : "The window didn't respond.", ok); }, c, async () => new(await Desk.Restore(h), ""));
             }),
             new("file_find", "Find the owner's files or folders on this PC from the way they describe them: exam papers, invoices, videos, pictures. Use this first for any file. Names needn't be exact, and PDFs are looked into when their names say nothing. Never ask the owner for the exact name: search with their words, then open the best fit with file_open.", Obj(new { name = S("the telling words of their description, in English letters, e.g. 'class 9 paper pattern'"), kind = new { type = "string", @enum = new[] { "pdf", "photo", "video", "audio", "excel", "word", "ppt", "zip", "any" } }, folder = new { type = "string", @enum = new[] { "downloads", "desktop", "documents", "pictures", "videos", "music", "screenshots", "any" } } }, "name"), async (e, c) =>
             {

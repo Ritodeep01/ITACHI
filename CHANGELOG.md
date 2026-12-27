@@ -2,6 +2,14 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.14.2, December 2026
+
+- **Universal closed-loop action verification (`Verify.cs`):**
+  - Added live GSMTC multi-session media state checking + WASAPI peak audio meter (`IAudioMeterInformation`) + query-to-title matching.
+  - Upgraded `HandsService.SearchAndPlay` to complete the full chain (focus → clear → type → enter → wait → prefer explicit `Play` button → verify real playback → targeted retry **once** → honest failure reporting with `Ok = false` if playback still hasn't started).
+  - Added clipboard-change verification for `ctrl+c` and `IsZoomed` verification for `window` `maximize`.
+  - Updated `Persona()` so the model never claims a song is "playing" or a task is "done" unless verified.
+
 ## 0.14.1, December 2026
 
 - **Fixed browser vs. desktop app confusion & random wrong-window clicks:**
