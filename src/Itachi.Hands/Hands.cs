@@ -154,7 +154,47 @@ public sealed partial class HandsService(IPointer? pointer = null)
         {
             var h = window != 0 ? window : Win.GetForegroundWindow(); Guard(h); IUIAutomationElement? el = null; var search = false;
             if (window != 0 && !await Desk.Focus(h, c)) return new(false, "I couldn't bring that window to the front.");
-            if (field != null) { var (t, _) = await Find(field, h, true, false, c); if (t?.Element == null && await Task.Run(() => Scan(h, "", true, out _, true), c) is { Count: 1 } only) t = only[0]; if (t?.Element == null) return new(false, $"I can't see a field called “{field}”."); if (pointer != null) await Task.Delay(pointer.Move(t.Cx, t.Cy) + 40, c); t.Element!.SetFocus(); await Task.Delay(80, c); search = Regex.IsMatch(t.Name, @"search|find|खोज|ढूँढ", RegexOptions.IgnoreCase); }
+            if (field != null)
+            {
+                var (t, _) = await Find(field, h, true, false, c);
+                if (t?.Element == null)
+                {
+                    // Fallback 1: if an editable non-password field already has focus in this window, use it.
+                    IUIAutomationElement? focused = null;
+                    try { focused = Uia.Auto.GetFocusedElement(); } catch (COMException) { }
+                    var focusedOk = false;
+                    if (focused != null)
+                    {
+                        try
+                        {
+                            var ct = focused.CurrentControlType;
+                            focusedOk = focused.CurrentIsPassword == 0
+                                && (ct == UIA_ControlTypeIds.UIA_EditControlTypeId || ct == UIA_ControlTypeIds.UIA_DocumentControlTypeId);
+                        }
+                        catch (COMException) { }
+                    }
+                    if (!focusedOk)
+                    {
+                        var allFields = await Task.Run(() => Scan(h, "", true, out _, true), c);
+                        if (allFields.Count == 1) t = allFields[0];
+                        else if (allFields.Count > 1)
+                            t = allFields.OrderByDescending(x => x.Y).FirstOrDefault(); // chat/prompt inputs usually sit near the bottom
+                    }
+                }
+                if (t?.Element != null)
+                {
+                    if (pointer != null) await Task.Delay(pointer.Move(t.Cx, t.Cy) + 40, c);
+                    t.Element.SetFocus();
+                    await Task.Delay(80, c);
+                    search = Regex.IsMatch(t.Name, @"search|find|खोज|ढूँढ", RegexOptions.IgnoreCase);
+                }
+                else
+                {
+                    // Verify there is at least a usable focused element before giving up.
+                    try { el = Uia.Auto.GetFocusedElement(); } catch (COMException) { }
+                    if (el == null) return new(false, $"I can't see a field called “{field}”.");
+                }
+            }
             try { el = Uia.Auto.GetFocusedElement(); } catch (COMException) { }
             if (el == null) return new(false, "Nothing is ready to receive text.");
             if (el.CurrentIsPassword != 0) return new(false, "That's a password field. Please type it yourself.");

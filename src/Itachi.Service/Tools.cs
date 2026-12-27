@@ -42,10 +42,15 @@ public static class Tools
         string Need(JsonElement e, string n) => e.Str(n) is { Length: > 0 } v ? v : throw new ArgumentException($"“{n}” is required.");
         DateTimeOffset? Date(string? t) => string.IsNullOrWhiteSpace(t) ? null : When.Parse(t, k.Clock.Now, Routine.From(k.Settings).End).At ?? (DateTimeOffset.TryParse(t, out var d) ? d : throw new ArgumentException($"I couldn't read the date “{t}”. Use words like “Friday 5 pm” or 2026-12-25."));
 
-        // What the owner orders in their own words is done without asking. Sending, paying, publishing, deleting and installing still wait for a yes.
+        // What the owner orders in their own words is done without asking. In Autonomous mode, ordinary non-grave clicks/typing in browsers & apps run automatically (no popup after screen_look). Sending, paying, publishing, deleting, passwords and installing still wait for a yes, and hostile external content (run.Foreign) always stays gated.
+        bool AutoSafe(string label, string kind) =>
+            !run.Foreign && run.Presses < 20
+            && k.Guardian.Mode == Autonomy.Autonomous
+            && !Onscreen.Grave(label, kind);
         bool Asked(string label, string kind)
         {
-            if (run.Foreign || run.Presses >= 15) return false;
+            if (run.Foreign || run.Presses >= 20) return false;
+            if (AutoSafe(label, kind)) return true;
             if (Onscreen.Ordered(run.Recent, label, kind)) return true;
             // Friendly match for "Subscribe to <Channel>" when the owner explicitly said "subscribe" (non-grave).
             return !Onscreen.Grave(label, kind)
@@ -365,11 +370,18 @@ public static class Tools
                 if (e.Str("until") is { Length: > 0 } want) { return await Act("view.scroll", new { app, until = want }, $"Scroll to “{want}” in {app}", async t => { var (x, o, _) = await k.Hands.Hunt(want, f.Handle, 12, t); x ??= o.FirstOrDefault(); return x != null ? new(true, "It is in view now.", true) : new(false, $"I scrolled as far as I could and didn't see “{want}”."); }, c); }
                 return await Act("view.scroll", new { app, d }, $"Scroll {d} in {app}", t => d is "top" or "bottom" ? k.Hands.ScrollEnd(down, f.Handle, t) : k.Hands.Scroll(down, e.Str("amount") == "little" ? .3 : .75, f.Handle, t), c);
             }),
-            new("type_text", "Type text into a field of an open app, such as its search box. It never presses Enter or sends.", Obj(new { app = S("the app, if they named one"), text = S("what to type"), field = S("the field's name, if known") }, "text"), (e, c) =>
+            new("type_text", "Type text into a field of an open app, such as its search box or chat input. Pass submit=true to press Enter strictly AFTER typing finishes (never call hotkey enter in parallel with type_text).", Obj(new { app = S("the app, if they named one"), text = S("what to type"), field = S("the field's name, if known"), submit = new { type = "boolean", description = "if true, presses Enter right after typing completes" } }, "text"), async (e, c) =>
             {
-                var f = Where(e); if (f == null && e.Str("app") is { Length: > 0 }) return Task.FromResult(Absent(e)); if (Down(f) is { } no) return Task.FromResult(no); var n = Need(e, "text"); var app = f == null ? "" : Desk.Name(f); // text the owner dictated word for word may be typed; a line break could send it, so that waits
-                var theirs = !run.Foreign && !n.Contains('\n') && !Regex.IsMatch(n, @"\b\d{10,19}\b") && (e.Str("field") is { } fn && Regex.IsMatch(fn, @"search|find|query", RegexOptions.IgnoreCase) || Onscreen.Wanted(run.Recent) && (Onscreen.Fits(n, run.Recent) >= .8 || string.Concat(n.Where(char.IsAsciiDigit)) is { Length: >= 4 } num && string.Concat(run.Recent.Where(char.IsAsciiDigit)).Contains(num)));
-                return Act("input.act", new { app, type = n, field = e.Str("field") }, $"Type “{(n.Length > 50 ? n[..50] + "…" : n)}” in {app}", t => k.Hands.Type(n, e.Str("field"), f?.Handle ?? 0, t), c, named: theirs);
+                var f = Where(e); if (f == null && e.Str("app") is { Length: > 0 }) return Absent(e); if (Down(f) is { } no) return no; var n = Need(e, "text"); var app = f == null ? "" : Desk.Name(f); var submit = e.Bool("submit") ?? false;
+                var theirs = !run.Foreign && !n.Contains('\n') && !Regex.IsMatch(n, @"\b\d{10,19}\b") && (k.Guardian.Mode == Autonomy.Autonomous || (e.Str("field") is { } fn && Regex.IsMatch(fn, @"search|find|query", RegexOptions.IgnoreCase)) || (Onscreen.Wanted(run.Recent) && (Onscreen.Fits(n, run.Recent) >= .8 || (string.Concat(n.Where(char.IsAsciiDigit)) is { Length: >= 4 } num && string.Concat(run.Recent.Where(char.IsAsciiDigit)).Contains(num)))));
+                var res = await Act("input.act", new { app, type = n, field = e.Str("field") }, $"Type “{(n.Length > 50 ? n[..50] + "…" : n)}” in {app}", t => k.Hands.Type(n, e.Str("field"), f?.Handle ?? 0, t), c, named: theirs);
+                if (submit && !res.StartsWith("NOT DONE.", StringComparison.Ordinal) && !res.StartsWith("Waiting", StringComparison.Ordinal))
+                {
+                    await Task.Delay(80, c);
+                    var enterRes = await Act("view.scroll", new { app, keys = "enter" }, $"Press enter in {app}", t => k.Hands.Keys("enter", f?.Handle ?? 0, t), c, named: !run.Foreign);
+                    return $"{res} {enterRes}";
+                }
+                return res;
             }),
             new("videos_latest", "The newest uploads of one YouTube channel, with links. Use page_open on a link to play it.", Obj(new { channel = S("its name or @handle") }, "channel"), async (e, c) => { var v = await Tube.Newest(k, Need(e, "channel"), c); return v.Count == 0 ? "I can't tell which channel that is. Ask for its @name." : Wrap("YouTube", string.Join("\n", v.Take(8).Select(x => $"{x.Title} | {x.Channel} | {x.At.LocalDateTime:d MMM yyyy}{(x.Short ? " | Short" : "")} | {x.Url}"))); }),
             new("media", "Control media or video playback (system media and browser players like YouTube/Netflix): play, pause, next, previous, fullscreen, exit_fullscreen, mute, volume_up, volume_down, forward (use seconds, e.g. 30 for +30s in ONE call), back (use seconds, e.g. 30 for -30s in ONE call), speed_up, speed_down, captions, theater, miniplayer.", Obj(new { app = S("optional browser/player window name"), @do = new { type = "string", @enum = new[] { "play", "pause", "next", "previous", "fullscreen", "exit_fullscreen", "mute", "volume_up", "volume_down", "forward", "back", "speed_up", "speed_down", "captions", "theater", "miniplayer" } }, seconds = new { type = "integer", description = "for forward/back: total seconds to skip in one call (default 10, max 300)" }, steps = new { type = "integer", description = "for volume_up/volume_down: number of key steps in one call (default 2, max 10)" } }, "do"), (e, c) =>

@@ -2,6 +2,13 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.14.3, December 2026
+
+- **Fixed Autonomous browser & desktop auto-approval:** In `Autonomous` mode, ordinary non-grave clicks and typing (`press`, `type_text`) now execute automatically without approval popups—even right after `screen_look`—across Brave, Chrome, Edge, Spotify, Antigravity, and all desktop apps. Hostile external content (`run.Foreign`), passwords, payments, deletions, sending, publishing, and installing remain strictly gated.
+- **Fixed desktop app typing failures & Enter race condition:**
+  - `HandsService.Type` now falls back cleanly to the currently focused editable field (or prompt input) when an app uses placeholder text that doesn't match the UIA `Name`.
+  - Added `submit=true` on `type_text` so typing completes strictly before `Enter` is pressed (eliminating parallel `type_text` + `hotkey(enter)` races).
+
 ## 0.14.2, December 2026
 
 - **Universal closed-loop action verification (`Verify.cs`):**
