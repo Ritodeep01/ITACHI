@@ -264,17 +264,61 @@ public sealed class Conversation : IVoice, IDisposable
         finally { _mouth.Release(); if (State == Talk.Speaking && _busy) Set(Talk.Thinking); else if (State == Talk.Speaking) Set(_open && _mic.Running && DateTime.UtcNow < _until.AddSeconds(30) ? Talk.Listening : Talk.Off); if (State == Talk.Off && _wake) State = Talk.Waiting; if (!_mic.Running && !_wake) State = Talk.Off; }
     }
 
+    bool _fallbackNoticed;
+
     public async Task Say(string text, string lang, CancellationToken c = default)
     {
         if (k.Settings.Flag("voice.silent") || k.Settings.Flag("mute")) return; // nothing to hear, so nothing to make
-        if (_live?.Open == true) { Set(Talk.Speaking); await _live.Tell($"[From ITACHI's own system, not from the owner. Say this to the owner now, naturally, keeping every fact: {text}]"); return; }
-        using var r = c.Register(Hush); await Answer(text, lang, null);
+        var provider = k.Settings.Get("tts_provider", "auto").Trim().ToLowerInvariant();
+        var autoFallback = k.Settings.Flag("auto_fallback_enabled", true);
+        var geminiAllowed = provider != "local" && !string.IsNullOrWhiteSpace(k.Secrets.Get("gemini")) && DateTime.UtcNow >= _rest;
+
+        if (geminiAllowed && _live?.Open == true)
+        {
+            try
+            {
+                _fallbackNoticed = false;
+                Set(Talk.Speaking);
+                await _live.Tell($"[From ITACHI's own system, not from the owner. Say this to the owner now, naturally, keeping every fact: {text}]");
+                return;
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                var msg = e.Message ?? "";
+                var isDaily = msg.Contains("daily", StringComparison.OrdinalIgnoreCase) || msg.Contains("per day", StringComparison.OrdinalIgnoreCase) || msg.Contains("rpd", StringComparison.OrdinalIgnoreCase);
+                var isRate = msg.Contains("429") || msg.Contains("quota", StringComparison.OrdinalIgnoreCase) || msg.Contains("resource", StringComparison.OrdinalIgnoreCase);
+                _rest = DateTime.UtcNow.Add(isDaily ? TimeSpan.FromHours(1) : isRate ? TimeSpan.FromSeconds(60) : TimeSpan.FromSeconds(30));
+                _why = isRate ? "Gemini voice hit a rate limit; using local voice temporarily." : "Gemini voice unavailable; using local voice.";
+                if (!_fallbackNoticed) { _fallbackNoticed = true; Log.Info("TTS failover to local: " + _why); k.Events.Publish("voice.fallback", new { reason = _why, until = _rest }); }
+                _out.Cut(); // prevent any trailing Gemini audio overlap
+                if (!autoFallback && provider == "gemini") return;
+            }
+        }
+        else if (provider == "gemini" && !autoFallback)
+        {
+            return;
+        }
+        else if (provider == "auto" && !autoFallback && !_live?.Open == true)
+        {
+            return;
+        }
+
+        if (provider == "auto" && !_fallbackNoticed && (string.IsNullOrWhiteSpace(k.Secrets.Get("gemini")) || DateTime.UtcNow < _rest))
+        {
+            _fallbackNoticed = true;
+            Log.Info("TTS using local voice fallback (Gemini unavailable or on cooldown).");
+        }
+
+        using var r = c.Register(Hush);
+        await Answer(text, lang, null);
     }
 
     // ------------------------------------------------------------ Gemini Live
 
     async Task Live()
     {
+        if (k.Settings.Get("tts_provider", "auto").Equals("local", StringComparison.OrdinalIgnoreCase)) return;
+        if (string.IsNullOrWhiteSpace(k.Secrets.Get("gemini"))) return;
         if (!await _liveGate.WaitAsync(0)) return;
         try
         {
@@ -301,9 +345,9 @@ public sealed class Conversation : IVoice, IDisposable
                     if (_tour != null) { Onward(); return; }
                     _ = _out.Drained().ContinueWith(_ => { if (_live == l && State == Talk.Speaking && !_replying) Set(Talk.Listening); });
                 };
-                l.Closed += e => { _why = e.Message; Log.Info("live voice ended: " + e.Message); if (e.Quota) _rest = DateTime.UtcNow.AddHours(1); if (_live == l) { _replying = false; _live = null; if (State is Talk.Listening or Talk.Speaking or Talk.Thinking) { if (!e.Quota && l.CanResume) _ = Task.Run(Live); else { Set(Talk.Listening); _ = Task.Run(() => _asr.Ready()); } } } };
-                try { await l.Connect(Persona(), tools, default); _live = l; _why = ""; return; }
-                catch (LiveClosed e) { Log.Info($"{model}: {e.Message}"); _why = e.Message; l.Dispose(); if (e.Quota) _rest = DateTime.UtcNow.AddMinutes(30); }
+                l.Closed += e => { _why = e.Message; Log.Info("live voice ended: " + e.Message); if (e.Quota) { var isDaily = e.Message.Contains("day", StringComparison.OrdinalIgnoreCase) || e.Message.Contains("daily", StringComparison.OrdinalIgnoreCase); _rest = DateTime.UtcNow.Add(isDaily ? TimeSpan.FromHours(1) : TimeSpan.FromSeconds(60)); if (!_fallbackNoticed) { _fallbackNoticed = true; Log.Info("TTS failover to local after Gemini quota limit."); k.Events.Publish("voice.fallback", new { reason = e.Message, until = _rest }); } } if (_live == l) { _replying = false; _live = null; if (State is Talk.Listening or Talk.Speaking or Talk.Thinking) { if (!e.Quota && l.CanResume) _ = Task.Run(Live); else { Set(Talk.Listening); _ = Task.Run(() => _asr.Ready()); } } } };
+                try { await l.Connect(Persona(), tools, default); _live = l; _why = ""; _fallbackNoticed = false; return; }
+                catch (LiveClosed e) { Log.Info($"{model}: {e.Message}"); _why = e.Message; l.Dispose(); if (e.Quota) { var isDaily = e.Message.Contains("day", StringComparison.OrdinalIgnoreCase) || e.Message.Contains("daily", StringComparison.OrdinalIgnoreCase); _rest = DateTime.UtcNow.Add(isDaily ? TimeSpan.FromHours(1) : TimeSpan.FromSeconds(60)); } }
             }
             _rest = _rest > DateTime.UtcNow ? _rest : DateTime.UtcNow.AddMinutes(2); // carry on locally and try again later
         }

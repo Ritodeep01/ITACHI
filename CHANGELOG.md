@@ -2,6 +2,14 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.15.4, December 2026
+
+- **Automatic zero-cost Gemini → Local TTS failover (`Conversation.cs`):**
+  - Added smart error detection & cooldown (`60s` for RPM/HTTP 429, `1h` for daily/RPD quota, `30s` for transient errors) in `Say()` and `Live()`.
+  - Automatically cuts any trailing Gemini audio (`_out.Cut()`) and routes speech seamlessly through the single-voice `_mouth`-locked local Kokoro → Windows OneCore `SpeechSynthesizer` fallback with zero dual-voice overlap.
+  - Automatically recovers back to Gemini voice silently once cooldown expires.
+  - Exposed hot-reloadable safe settings: **`tts_provider`** (`"auto"` | `"gemini"` | `"local"`) and **`auto_fallback_enabled`** (`"true"` | `"false"`).
+
 ## 0.15.3, December 2026
 
 - **Fixed Sharingan exit & `"normal mode"` fast-path (`Sight.cs`):** Added `exit`/`leave`/`quit`/`relax` to `Sharingan.Off()` (fixing `"exit sharingan"` turning Sharingan ON), added direct `NormalOnly()` matching so `"normal mode"` and `"back to normal mode"` respond in `< 5 ms` instead of falling through to Gemini, and persisted `sharingan.active` in SQLite.
