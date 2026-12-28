@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.15.3, December 2026
+
+- **Fixed Sharingan exit & `"normal mode"` fast-path (`Sight.cs`):** Added `exit`/`leave`/`quit`/`relax` to `Sharingan.Off()` (fixing `"exit sharingan"` turning Sharingan ON), added direct `NormalOnly()` matching so `"normal mode"` and `"back to normal mode"` respond in `< 5 ms` instead of falling through to Gemini, and persisted `sharingan.active` in SQLite.
+- **Fixed compound `"Open <app> and play/search <query>"` routing (`Assistant.cs`):** `DesktopDirect.TryRun` now runs before `Router.Several` so compound app-search/play requests execute closed-loop `SearchAndPlay` in one shot instead of splitting on `" and "`.
+
 ## 0.15.2, December 2026
 
 - **Phase B & C — Explainer Polish & DB Hygiene:**

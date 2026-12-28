@@ -9,7 +9,8 @@ public static partial class Sharingan
     // Heard from the owner on 18 December 2026: "Shining on mode on.", "इताची का शारिंगन, मांगेक्यो शारिंगन मोड ऑन।"
     [GeneratedRegex(@"(?<!\w)sh?[aeh]+r+[iey]+n+ ?g+[aeou]+n+\w*|(?<!\w)sharing(?: ?gun| ?gan| on)(?= mode)|(?<!\w)sh[ai]+ning? on(?= mode)|(?<!\w)(?:शा?|श्या|सा)रि?ी?[ंनँ]+्?ग[ाे]?न?\w*|(?<!\w)शे?यरिंग ?ग[नण]|(?<!\w)deep focus(?= (?:mode|on|off))|(?<=(?:turn|switch) o(?:n|ff) (?:your |the )?)deep focus", RegexOptions.IgnoreCase)] private static partial Regex Eye();
     [GeneratedRegex(@"(?<!\w)m[aeu]+n+g[aeiy]* ?k+[yeio]+[aou]*\w*|(?<!\w)magic ?(?:q|cue|kyo)\w*|(?<!\w)म[ाैे]?[ंँन]?्?ग[ेीि]?ं? ?(?:क्?यू?ो?ों?|क्यु|की|को)(?!\w)", RegexOptions.IgnoreCase)] private static partial Regex Wheel();
-    [GeneratedRegex(@"(?<!\w)(?:off|deactivate|disable|stop|close|end|band|bandh|hata\w*|normal|बंद|बन्द|ऑफ|ऑफ़|हटा\w*|नॉर्मल|रोक\w*)(?!\w)", RegexOptions.IgnoreCase)] private static partial Regex Off();
+    [GeneratedRegex(@"(?<!\w)(?:off|exit|leave|quit|relax|deactivate|disable|stop|close|end|band|bandh|hata\w*|normal|बंद|बन्द|ऑफ|ऑफ़|हटा\w*|नॉर्मल|रोक\w*)(?!\w)", RegexOptions.IgnoreCase)] private static partial Regex Off();
+    [GeneratedRegex(@"^(?:please )?(?:back to |switch to |return to |enter |go to )?normal(?: mode)?[.!]*$", RegexOptions.IgnoreCase)] private static partial Regex NormalOnly();
     [GeneratedRegex(@"(?<!\w)(?:on|activate\w*|enable|start|turn|switch|use|show|mode|chalu|chaalu|dikha\w*|khol\w*|laga\w*|ऑन|ओन|आन|चालू|एक्टिवेट|मोड|शुरू|दिखा\w*|लगा\w*|खोल\w*|जगा\w*)(?!\w)", RegexOptions.IgnoreCase)] private static partial Regex On();
     [GeneratedRegex(@"(?<!\w)(?:what|who|why|how|when|which|tell me|explain|about|video|episode|search|remind|jab|agar|kya|kaise|kyon|क्या|कैसे|क्यों|कौन|जब|अगर|बताओ|वीडियो|सर्च)(?!\w)", RegexOptions.IgnoreCase)] private static partial Regex Talk();
 
@@ -17,6 +18,7 @@ public static partial class Sharingan
     public static bool? Asked(string text)
     {
         var t = text.Normalize().Trim(); if (t.Length is 0 or > 120) return null;
+        if (NormalOnly().IsMatch(t)) return false;
         // "क्यों" is how the recogniser often writes the end of Mangekyo, so that word is taken out before looking for a question.
         var wheel = Wheel().IsMatch(t); var rest = Wheel().Replace(t, " "); var eye = Eye().IsMatch(rest);
         if (!eye && !wheel || Talk().IsMatch(rest)) return null; var words = t.Split([' ', ',', '.', '!', '।'], StringSplitOptions.RemoveEmptyEntries).Length; if (words > 14) return null;
