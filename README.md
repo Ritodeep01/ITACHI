@@ -34,7 +34,7 @@
 
 ITACHI plans your day, remembers what you tell it, explains things with pictures, finds and opens files and apps, can press buttons for you, and shows it all in a glass cockpit over your desktop.
 
-**Contents:** [What it does](#what-it-does) · [Install](#install) · [Give it an AI](#give-it-an-ai) · [Use it](#use-it) · [Privacy](#privacy) · [Build it yourself](#build-it-yourself) · [Known limits](#known-limits) · [Contributing](#contributing) · [Licence](#licence)
+**Contents:** [What it does](#what-it-does) · [Full task table](#full-capabilities--tasks-v0153) · [Install](#install) · [Give it an AI](#give-it-an-ai) · [Use it](#use-it) · [Privacy](#privacy) · [Build it yourself](#build-it-yourself) · [Known limits](#known-limits) · [Contributing](#contributing) · [Licence](#licence)
 
 It is free and open source. You bring your own AI: an online service with your own key, or a model that runs on your graphics card.
 
@@ -52,6 +52,33 @@ It is free and open source. You bring your own AI: an online service with your o
 | Research with its sources | Deep focus, the original eye |
 |---|---|
 | ![Research window, with demo data](docs/images/research.jpg) | ![Deep focus in gold, with demo data](docs/images/deep-focus.jpg) |
+
+## Full Capabilities & Tasks (`v0.15.3`)
+
+Every on-device task currently supported in this build:
+
+| Category | Tasks / Capabilities | Key Tools / Shortcuts |
+|---|---|---|
+| **Voice & Wake Word** | Hybrid **Itachi-only** wake word (60 token-verified variants + Whisper `large-v3-turbo` fallback); standalone push-to-talk; emergency stop; single-voice audio output (zero overlap/echo); English, Hindi, Hinglish & Bengali-English; natural dry wit/humour | `Right Ctrl` · `Ctrl+Alt+End` · Whisper / Kokoro offline |
+| **Voiceprint Lock** | Local, zero-cost speaker embedding verification (opt-in once `.onnx` speaker model is placed in `models\speaker\` and enrolled) | `voiceprint_status` · `sherpa-onnx` 2.0.4 |
+| **Modes** | Instant local `Normal ↔ Sharingan` switching (`< 500 ms`, persists `sharingan.active`); waits full transformation SFX (`6.7s` / `2.1s`) before speaking | `sharingan` · `"sharingan mode"` / `"normal mode"` / `"exit sharingan"` |
+| **Desktop & Window Control** | Open/focus any installed app (even background/Electron apps via upgraded Win32 `Desk.Focus`); missing-app browser fallback; minimize, maximize (`IsZoomed` verified), fullscreen (`F11` + `SW_MAXIMIZE`), restore, left/right snap, front, close, close tab | `app_open` · `window` · `Arrange.Half` / `Maximize` / `Fullscreen` |
+| **Instant Local Commands** | Works **offline** without waiting on cloud AI: open+type+Enter, type in app, open+play/search, press key/shortcut, click non-grave button | `DesktopDirect.cs` |
+| **Live GUI Automation** | Window-locked `screen_look` (explicitly labels **`[BROWSER]`** vs **`[DESKTOP APP]`**), click by name/number (stale numbers cleared on app switch), scan-first scroll, placeholder-safe `type_text` with atomic `submit=true`, smooth 8-step `drag` | `screen_look` · `press` · `type_text` · `scroll` · `hotkey` · `drag` |
+| **Live Screenshot Vision** | On-demand resized window PNG capture analyzed visually with Gemini Vision (charts, code, errors, UI layouts); nothing saved to disk | `screen_inspect` · `Ocr.CaptureWindowPng` |
+| **Self-Settings Control** | Read/write safe non-secret settings with live hot-reload; tap/toggle controls inside **`ITACHI settings`** (password & API-key fields strictly blocked) | `settings_open` · `settings_get` · `settings_set` |
+| **Media & Playback** | System & browser controls: play, pause, next, previous, fullscreen, exit fullscreen, mute, volume up/down (batched `steps`), seek forward/back (batched `seconds`), speed up/down, captions, theater, miniplayer; master PC volume with undo; screen brightness (`0–100%` WMI) | `media` · `volume` · `brightness` |
+| **Closed-Loop Search & Play** | Searches fresh inside Spotify, Discord, Slack, Notion, Teams, File Explorer, Brave/Chrome/Edge (clears stale text, ignores recent history); **verifies real playback** via GSMTC + WASAPI peak audio meter (`IAudioMeterInformation`), retries once, never fakes success | `app_search_play` · `Verify.cs` |
+| **Browser & Web** | Tab/navigation/zoom controls (`new_tab`, `next_tab`, `prev_tab`, `reopen_tab`, `reload`, `back`, `forward`, `address_bar`, `find`, `zoom_in/out/reset`); preferred browser (`Brave`/`Chrome`/`Edge`/`Firefox`); Google & YouTube search; page reading (redacted); news & GitHub search; YouTube latest uploads | `browser` · `web_search` · `page_open` · `web_read` · `news_search` · `github_search` · `videos_latest` |
+| **Auto-Approved Shortcuts** | Silently executes 24 safe shortcuts in `Autonomous` mode: `Ctrl+C/V/X/A/Z/Y/S/F/T/W/L/R/Tab/Shift+Tab/Shift+T`, `Alt+Left/Right/Tab`, `F5`, `F11`, `Esc`, `Enter`, `Backspace`, `Space`, arrows, `Home`, `End`, `PageUp/Down` (blocks `Ctrl+Alt` & `Win`) | `hotkey` · `AutoSafe` |
+| **Visual Guides & Overlays** | Wikipedia multi-tab visual explainers with summary reply; AI-authored animated multi-tab guides on any topic with live pointer-guided tour; data tables & fact cards; voice-dismissible overlays | `explain` · `explain_custom` · `guide` · `show` · `overlay_dismiss` |
+| **Files & Sandboxed Workspace** | Fuzzy local file search (reads first page of PDFs via OCR); safe non-executable file open; create, read, overwrite & exact-edit files strictly inside one folder (`Documents\ITACHI-Workspace\`); full Unicode (Bengali, Devanagari, Emoji, RTL) | `file_find` · `file_open` · `workspace_list` · `workspace_read` · `workspace_write` · `workspace_edit` |
+| **Second Brain Vault** | Obsidian-compatible local Markdown folder (`data\brain\`): `AGENTS.md`, editable `_context\`, **strictly read-only `_raw\`**, and `_research\` | `brain_list` · `brain_read` · `brain_write` |
+| **Briefing, Tasks & Goals** | Instant local morning/evening/status briefing (time, weather, plan, approvals, PC health, Second Brain); weather forecast; tasks, deadlines, video pipelines & reminders; multi-step Goal Mode checklist with HUD progress (`data\goal.json`); quiet/focus/break modes | `briefing` · `weather` · `plan_read` · `task_add` · `task_set` · `video_plan` · `remind` · `goal_start/step/status/stop` |
+| **Memory & Workflows** | Persistent stated-fact memory with contradiction checks (rejects secrets); undo last reversible action; custom multi-step macros; silence removal & Whisper subtitles (requires FFmpeg) | `memory_search` · `memory_save` · `undo` · `silence` · `subtitles` |
+| **Diagnostics & MCP** | Live readiness checklist in **Settings → About**, CLI doctor (`data\readiness.json`), action ledger replay, local MCP server for Claude Desktop / other assistants | `itachi-cli doctor` · `itachi-cli replay` · `itachi-cli mcp` |
+| **Security & Resilience** | Hash-chained ledger; auto-expiring approvals; automatic API-key/token/Luhn-card redaction; prompt-injection isolation (`run.Foreign`, `MayVisit`); always-gated payments/logins/passwords/OTPs/deletions/installs/commands; protected-app & UIPI blocks; Job Object orphan cleanup; `25s` timeout + `404`/`5xx` Gemini model fallback chain | `Guardian.cs` · `Redact.cs` · `Cloud.cs` · `Leash` |
+| **Optional Integrations** | Connect anytime in **Settings → Connections** (read/draft only for mail — never sends): Gmail, Google Calendar, Google Drive, Google Sheets, YouTube, GitHub | OAuth / Read-only token |
 
 ## Install
 
