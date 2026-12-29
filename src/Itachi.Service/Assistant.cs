@@ -146,6 +146,18 @@ public sealed partial class Assistant(Kernel k)
                     ? new(L(g, "That can't be undone, so please approve it on screen or with Ctrl+Alt+Y.", "Yeh undo nahi ho sakta, isliye screen par ya Ctrl+Alt+Y se approve kijiye.", "यह वापस नहीं हो सकता, इसलिए स्क्रीन पर मंज़ूरी दीजिए।")) // a voice can be overheard, recorded or played back
                     : await Decide(one.Id, i.Name == "approve", g);
             }
+            case "app.quit":
+            {
+                var low = text.ToLowerInvariant();
+                var msg = low.Contains("night") || low.Contains("gn") || low.Contains("sleep") || low.Contains("so ja") || low.Contains("सो जा")
+                    ? L(g, $"Good night, {Sir}. Closing down now.", $"Good night, {Sir}. Band ho raha hoon.", "शुभ रात्रि। अब बंद हो रहा हूँ।")
+                    : low.Contains("rest") || low.Contains("relax") || low.Contains("aaram") || low.Contains("आराम")
+                        ? L(g, $"Getting some rest, {Sir}. Closing down now.", $"Aaram kar raha hoon, {Sir}. Band ho raha hoon.", "आराम कर रहा हूँ। अब बंद हो रहा हूँ।")
+                        : L(g, $"Goodbye, {Sir}. Closing down now.", $"Alvida, {Sir}. Band ho raha hoon.", "अलविदा। अब बंद हो रहा हूँ।");
+                // Give the brief farewell speech a moment to play before shutting down Spatial + Core + whisper-server.
+                k.RequestQuit?.Invoke(1800);
+                return new(msg, Note(msg, "quiet", 4), g, "app.quit");
+            }
             case "gamemode.on":
                 k.GameMode.Set(true, "manual command", manual: true);
                 return Say("Game mode on. Overlays paused and priority lowered.", "Game mode on. Overlays pause aur priority kam kar di.", "गेम मोड चालू। ओवरले रोके गए।");

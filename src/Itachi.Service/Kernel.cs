@@ -64,6 +64,8 @@ public sealed class Kernel : IDisposable
     public DateTimeOffset TalkingUntil { get; set; }
     /// <summary>When ITACHI itself last pressed or typed, so its own input isn't mistaken for the owner's presence.</summary>
     public DateTimeOffset ActedAt { get; set; }
+    /// <summary>Cleanly closes both ItachiSpatial and ItachiCore (wired by Host).</summary>
+    public Action<int>? RequestQuit { get; set; }
     readonly Dictionary<string, Func<JsonElement, Task<object?>>> _calls = [];
 
     public Kernel(string data, IClock? clock = null, Func<Kernel, IEnumerable<IMind>>? minds = null)

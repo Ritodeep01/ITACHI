@@ -42,7 +42,20 @@ public sealed class Host : IDisposable
         k.On("gamemode", a => { if (a.Bool("on") is { } v) k.GameMode.Set(v, a.Str("reason") ?? "manual command", manual: a.Bool("manual") ?? true); return Task.FromResult<object?>(k.GameMode.Status()); });
         k.On("gamemode.status", _ => Task.FromResult<object?>(k.GameMode.Status()));
         k.On("stop", _ => { Emergency("a command"); return Done; }); k.On("resume", _ => { k.Guardian.Resume(Origin.Owner); return Done; });
-        k.On("quit", a => { k.Pipe.Broadcast("quit"); _ = Task.Delay(250).ContinueWith(t => _quit.TrySetResult()); return Done; });
+        k.RequestQuit = delayMs =>
+        {
+            k.Pipe.Broadcast("quit");
+            _ = Task.Delay(Math.Clamp(delayMs, 250, 4000)).ContinueWith(_ =>
+            {
+                k.Pipe.Broadcast("quit");
+                try { k.Voice?.Release(); } catch { }
+                try { foreach (var wp in System.Diagnostics.Process.GetProcessesByName("whisper-server")) { try { wp.Kill(); } catch { } wp.Dispose(); } } catch { }
+                // Guarantee the overlay never stays behind and respawns Core after a user-requested full shutdown.
+                try { foreach (var sp in System.Diagnostics.Process.GetProcessesByName("ItachiSpatial")) { try { sp.CloseMainWindow(); if (!sp.WaitForExit(400)) sp.Kill(); } catch { } sp.Dispose(); } } catch { }
+                _quit.TrySetResult();
+            });
+        };
+        k.On("quit", a => { k.RequestQuit(250); return Done; });
         k.On("brief", _ => { var p = k.Plan(); var b = k.Briefer.Start(p, k.Issues(p), null, null); k.Show(b.Scene); return Task.FromResult<object?>(b.Spoken); });
 
         // What the settings window may read and change. Changes are the owner's; models can't reach these.
