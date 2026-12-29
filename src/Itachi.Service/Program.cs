@@ -39,13 +39,15 @@ public sealed class Host : IDisposable
         // The owner clicked a tab or a card in the explainer, or closed it.
         k.On("guide", a => { if (a.Bool("closed") == true) { k.Voice?.Pause(); k.Explainer.Closed(); } else if (k.Explainer.Now != null) { var at = ((int)(a.Num("tab") ?? 0), (int)(a.Num("card") ?? 0)); if (k.Voice != null) _ = k.Voice.Tour(at, "en"); else k.Explainer.Point(at.Item1, at.Item2); } return Done; });
         k.On("sharingan", a => { k.Assistant.Eye(a.Bool("on") != false); return Done; });
+        k.On("gamemode", a => { if (a.Bool("on") is { } v) k.GameMode.Set(v, a.Str("reason") ?? "manual command", manual: a.Bool("manual") ?? true); return Task.FromResult<object?>(k.GameMode.Status()); });
+        k.On("gamemode.status", _ => Task.FromResult<object?>(k.GameMode.Status()));
         k.On("stop", _ => { Emergency("a command"); return Done; }); k.On("resume", _ => { k.Guardian.Resume(Origin.Owner); return Done; });
         k.On("quit", a => { k.Pipe.Broadcast("quit"); _ = Task.Delay(250).ContinueWith(t => _quit.TrySetResult()); return Done; });
         k.On("brief", _ => { var p = k.Plan(); var b = k.Briefer.Start(p, k.Issues(p), null, null); k.Show(b.Scene); return Task.FromResult<object?>(b.Spoken); });
 
         // What the settings window may read and change. Changes are the owner's; models can't reach these.
         k.On("settings", _ => Task.FromResult<object?>(k.Settings.All()));
-        k.On("settings.set", a => { var n = a.Str("key")!; k.Settings.Set(n, a.Str("value") ?? "", Origin.Owner); if (n == "eye") k.Pipe.Broadcast("eye", new { kind = a.Str("value") }); if (n.StartsWith("volume") || n == "mute") k.Pipe.Broadcast("volume", Volume()); k.Events.Publish("settings.changed", new { key = n }, Origin.Owner, "settings"); return Done; });
+        k.On("settings.set", a => { var n = a.Str("key")!; var v = a.Str("value") ?? ""; k.Settings.Set(n, v, Origin.Owner); if (n == "eye") k.Pipe.Broadcast("eye", new { kind = v }); if (n.StartsWith("volume") || n == "mute") k.Pipe.Broadcast("volume", Volume()); if (n == "auto_game_mode" && !k.Settings.Flag("auto_game_mode", true) && k.GameMode.Active && !k.GameMode.Manual) k.GameMode.Set(false, "auto_game_mode disabled", false); k.Events.Publish("settings.changed", new { key = n }, Origin.Owner, "settings"); return Done; });
         k.On("status", _ => Task.FromResult<object?>(Status())); k.On("history", a => Task.FromResult<object?>(k.Guardian.History((int)(a.Num("limit") ?? 60)))); k.On("events", a => Task.FromResult<object?>(k.Events.Recent(a.Str("prefix") ?? "", (int)(a.Num("limit") ?? 50))));
         k.On("grants", _ => Task.FromResult<object?>(k.Guardian.Grants())); k.On("grants.set", a => { k.Guardian.SetGrant(a.Str("capability")!, a.Str("scope") ?? "*", a.Str("mode")!, Origin.Owner, a.Num("hours") is { } h ? TimeSpan.FromHours(h) : null); return Done; });
         k.On("capabilities", _ => Task.FromResult<object?>(Capabilities.All.Values)); k.On("usage", _ => Task.FromResult<object?>(k.Usage.Month()));
@@ -108,7 +110,7 @@ public sealed class Host : IDisposable
 
     public object Status() => new
     {
-        started = k.Started, memoryMb = Environment.WorkingSet / 1048576, autonomy = k.Guardian.Mode, halted = k.Guardian.Halted, quiet = k.Attention.Mode(k.Presence).Mode, presence = k.Presence, localModel = new { k.Local.Available, k.Local.Running, k.Local.Suspended, loadMs = k.Local.LoadMs }, voice = k.Voice?.Status(),
+        started = k.Started, memoryMb = Environment.WorkingSet / 1048576, autonomy = k.Guardian.Mode, halted = k.Guardian.Halted, quiet = k.Attention.Mode(k.Presence).Mode, gameMode = k.GameMode.Status(), presence = k.Presence, localModel = new { k.Local.Available, k.Local.Running, k.Local.Suspended, loadMs = k.Local.LoadMs }, voice = k.Voice?.Status(),
         connectors = k.Db.Query<object>("SELECT * FROM connectors ORDER BY id", null, r => new { id = r.Str("id"), state = r.Str("state"), detail = r.StrN("detail"), synced = r.TimeN("synced") }), historyIntact = k.Guardian.VerifyLedger() == null, pending = k.Guardian.Pending(), keys = _keys?.Ready,
     };
 
@@ -117,7 +119,7 @@ public sealed class Host : IDisposable
         if (a.Str("role") == "shell") { Desk.Own.Add((uint)a.Num("pid")!); _hidden = false; }
         if (a.Str("role") == "shell") Setup(); var animate = k.Settings.Get("startup.sequence", "full"); var quiet = k.Attention.Mode(k.Presence).Mode is not (Quiet.None or Quiet.Break);
         var wake = a.Bool("first") == true && animate != "off" && !quiet && !_greeted; if (a.Bool("first") == true && !wake && a.Str("role") == "shell") _ = Task.Delay(900).ContinueWith(_ => Greet());
-        return Task.FromResult<object?>(new { still = k.Settings.Flag("motion.reduced"), eye = k.Settings.Get("eye", "sharingan"), volume = new { @interface = k.Settings.Number("volume.interface", .7), startup = k.Settings.Number("volume.startup", .8) }, mute = k.Settings.Flag("mute"), wake, sharingan = k.Assistant.Mangekyo });
+        return Task.FromResult<object?>(new { still = k.Settings.Flag("motion.reduced"), eye = k.Settings.Get("eye", "sharingan"), volume = new { @interface = k.Settings.Number("volume.interface", .7), startup = k.Settings.Number("volume.startup", .8) }, mute = k.Settings.Flag("mute"), wake, sharingan = k.Assistant.Mangekyo, gamemode = k.GameMode.Active });
     }
 
     /// <summary>The first time, when nothing can think or speak yet, the settings window opens on its first page. Never again once it was shown.</summary>
@@ -141,8 +143,9 @@ public sealed class Host : IDisposable
     public async Task Run(CancellationToken outside = default)
     {
         using var all = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, outside); k.Pipe.Start(); if (Environment.GetEnvironmentVariable("ITACHI_NO_KEYS") == null) _keys = new Hotkeys((0x23, () => Emergency("Ctrl+Alt+End"))); Log.Info($"core ready, pid {Environment.ProcessId}, keys {_keys?.Ready}");
+        _ = Every(TimeSpan.FromSeconds(2), () => { k.GameMode.Poll(); return Task.CompletedTask; }, all.Token);
         _ = Every(TimeSpan.FromSeconds(4), Watch, all.Token); _ = Every(TimeSpan.FromSeconds(45), Think, all.Token); _ = Every(TimeSpan.FromHours(6), Care, all.Token); _ = Every(TimeSpan.FromSeconds(1), k.Reminders.Due, all.Token);
-        _ = Every(TimeSpan.FromSeconds(60), () => k.Guardian.Halted || k.Attention.Mode(k.Presence).Mode is Quiet.Gaming or Quiet.Recording ? Task.CompletedTask : k.Connectors!.SyncAll(false, all.Token), all.Token);
+        _ = Every(TimeSpan.FromSeconds(60), () => k.Guardian.Halted || k.GameMode.Active || k.Attention.Mode(k.Presence).Mode is Quiet.Gaming or Quiet.Recording ? Task.CompletedTask : k.Connectors!.SyncAll(false, all.Token), all.Token);
         using var r = outside.Register(() => _quit.TrySetResult()); await _quit.Task; _stop.Cancel(); Log.Info("core stopped");
     }
 
@@ -152,6 +155,7 @@ public sealed class Host : IDisposable
     /// <summary>Notices the situation. Titles stay in memory and are not stored.</summary>
     Task Watch()
     {
+        if (k.GameMode.Active) return Task.CompletedTask;
         var now = k.Clock.Now; if (now - _wordsAt > TimeSpan.FromMinutes(5)) { _words = k.ProjectWords(); _wordsAt = now; }
         var p = k.Presence = k.Eyes.Look(_words, now); var mode = k.Attention.Mode(p).Mode; if (p.IdleSeconds > 600) _left = now;
         var heavy = mode is Quiet.Gaming or Quiet.Recording ? k.Attention.Mode(p).Why ?? "you asked for quiet" : p.RenderingNow && k.Settings.Flag("yield.render") ? "a render is running" : null;
@@ -163,6 +167,7 @@ public sealed class Host : IDisposable
     /// <summary>Once in a while: is anything going wrong, is it time for something, is the owner drifting?</summary>
     async Task Think()
     {
+        if (k.GameMode.Active) return;
         var p = k.Presence; if (p == null || k.Guardian.Halted) return; var now = k.Clock.Now; var r = Routine.From(k.Settings); var t = TimeOnly.FromDateTime(now.LocalDateTime); var day = now.LocalDateTime.ToString("yyyyMMdd"); var here = p.IdleSeconds < 90 && p.Now.AddSeconds(-p.IdleSeconds) > k.ActedAt.AddSeconds(1.5);
         var plan = k.Plan(); var issues = k.Issues(plan);
         if (here && t >= r.Start.AddMinutes(-12) && t < r.Start.AddMinutes(5)) k.Local.Warm(); // ready by the time work starts

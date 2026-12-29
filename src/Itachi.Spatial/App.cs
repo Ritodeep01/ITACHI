@@ -37,7 +37,7 @@ public sealed partial class App : IDisposable
     // ---- everything below belongs to the render thread ----
     Engine _e = null!; Words _t = null!; Score _s = null!; Oculus _eye = null!;
     readonly List<Panel> _panels = []; readonly Dictionary<string, Vector2> _kept = []; readonly List<double> _frames = [];
-    bool _still, _hidden, _mic, _wakeOn, _online, _greeted, _levelDemo, _preview; double _now, _demoAt, _speakTill, _exitAt, _askBy; int _demoSteps;
+    bool _still, _hidden, _mic, _wakeOn, _online, _greeted, _levelDemo, _preview; volatile bool _gameMode; double _now, _demoAt, _speakTill, _exitAt, _askBy; int _demoSteps;
     string _heard = "", _said = "", _step = ""; float _capAge, _capTill, _levelTo, _histT; Spring _cap = new(0, 9, 1), _micDot = new(0, 9, 1);
     Scene? _waiting; (float, float, float, float)[] _rects = []; string[] _rectIds = [];
 
@@ -119,7 +119,7 @@ public sealed partial class App : IDisposable
         try
         {
             var r = await _core.Call("hello", new { role = "shell", pid = Environment.ProcessId, first = false, windows = new[] { (long)_canvas.Handle } }); var set = await _core.Call("settings");
-            Draw(() => { if (r.Bool("mute") == true) _s.Muted = true; _wakeOn = Flag(set, "voice.wake"); _e.Original = r.Str("eye") == "original"; if (r.Bool("sharingan") == true && !_held) { _held = true; _heldAt = _now - 60; _eye.Deepen(null); Home(); } _told = -2; TellPanels(); _ = Links(); Log.Info($"core connected, wake word {(_wakeOn ? "on" : "off")}"); });
+            Draw(() => { if (r.Bool("mute") == true) _s.Muted = true; _wakeOn = Flag(set, "voice.wake"); _e.Original = r.Str("eye") == "original"; if (r.Bool("sharingan") == true && !_held) { _held = true; _heldAt = _now - 60; _eye.Deepen(null); Home(); } if (r.Bool("gamemode") == true) SetGameMode(true); _told = -2; TellPanels(); _ = Links(); Log.Info($"core connected, wake word {(_wakeOn ? "on" : "off")}"); });
         }
         catch (Exception e) { Log.Error("hello", e); }
     }
@@ -160,7 +160,7 @@ public sealed partial class App : IDisposable
         var v = new Vitals(); int n = 0;
         while (!_stop)
         {
-            await Task.Delay(450); n++; var rects = _rects; var ids = _rectIds;
+            await Task.Delay(450); if (_gameMode) continue; n++; var rects = _rects; var ids = _rectIds;
             try
             {
                 if (!_unseen && rects.Length > 0 && rects.Length == ids.Length) { var l = Backdrop.Read(rects, _w, _h); Draw(() => { for (int i = 0; i < ids.Length; i++) if (Of(ids[i]) is { } p) p.Luma = Mo.Sat((l[i] - .18f) / .55f); }); }
@@ -184,6 +184,7 @@ public sealed partial class App : IDisposable
             var t = Stopwatch.GetTimestamp(); var gap = (t - last) / (double)Stopwatch.Frequency; last = t; if (!slept && _frames.Count < 60000) _frames.Add(gap * 1000);
             var dt = slept ? .010f : (float)Math.Min(gap, .05); _now += slept ? gap : dt; // timers follow real time across a rest; motion does not jump
             var moving = Step(dt);
+            if (_gameMode) { slept = true; _wake.WaitOne(1000); continue; }
             if (_hidden) { _e.Begin(); _e.End(1); slept = true; _wake.WaitOne(1000); continue; }
             Picture(); _e.End(1);
             // Nothing is redrawn while nothing changes; the last picture simply stays.
@@ -339,7 +340,7 @@ public sealed partial class App : IDisposable
     string Report()
     {
         var f = _frames.ToArray(); _frames.Clear(); Array.Sort(f); var at = string.Join(" ", _panels.Select(p => $"{p.Id}@{p.X.V:0},{p.Y.V:0},{p.W:0}x{p.H:0}")); var mem = $"working set {Environment.WorkingSet / 1048576} MB, processor time {Process.GetCurrentProcess().TotalProcessorTime.TotalMilliseconds:0} ms";
-        return f.Length < 5 ? $"frames {f.Length}; {at}; {mem}" : $"frames {f.Length}; median {f[f.Length / 2]:0.00} ms; p95 {f[(int)(f.Length * .95)]:0.00}; p99 {f[(int)(f.Length * .99)]:0.00}; max {f[^1]:0.00}; over 12 ms {f.Count(x => x > 12)}; {at}; {mem}";
+        return f.Length < 5 ? $"frames {f.Length}; gameMode={_gameMode}; priority={Process.GetCurrentProcess().PriorityClass}; canvasVisible={_canvas.Visible}; {at}; {mem}" : $"frames {f.Length}; gameMode={_gameMode}; priority={Process.GetCurrentProcess().PriorityClass}; canvasVisible={_canvas.Visible}; median {f[f.Length / 2]:0.00} ms; p95 {f[(int)(f.Length * .95)]:0.00}; p99 {f[(int)(f.Length * .99)]:0.00}; max {f[^1]:0.00}; over 12 ms {f.Count(x => x > 12)}; {at}; {mem}";
     }
 
     nint? Hub(uint m, nint w, nint l)

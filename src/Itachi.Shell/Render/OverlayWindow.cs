@@ -12,6 +12,7 @@ public sealed class OverlayWindow : IDisposable
     static readonly Dictionary<nint, OverlayWindow> Map = [];
     static bool _registered;
     readonly DesktopWindowTarget _target;
+    bool _disposed;
 
     public nint Handle { get; }
     public ContainerVisual Root { get; }
@@ -45,13 +46,14 @@ public sealed class OverlayWindow : IDisposable
 
     public void Show(bool activate = false)
     {
+        if (_disposed || Handle == 0) return;
         Native.ShowWindow(Handle, activate ? Native.SW_SHOW : Native.SW_SHOWNOACTIVATE);
         Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         Visible = true;
     }
 
-    public void Hide() { Native.ShowWindow(Handle, Native.SW_HIDE); Visible = false; }
-    public void Move(int x, int y, int w, int h) => Native.SetWindowPos(Handle, Native.HWND_TOPMOST, x, y, w, h, Native.SWP_NOACTIVATE);
+    public void Hide() { if (_disposed || Handle == 0) return; Native.ShowWindow(Handle, Native.SW_HIDE); Visible = false; }
+    public void Move(int x, int y, int w, int h) { if (_disposed || Handle == 0) return; Native.SetWindowPos(Handle, Native.HWND_TOPMOST, x, y, w, h, Native.SWP_NOACTIVATE); }
 
     static nint Dispatch(nint h, uint m, nint w, nint l)
     {
@@ -63,5 +65,5 @@ public sealed class OverlayWindow : IDisposable
         return m == Native.WM_MOUSEACTIVATE && (Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE) & Native.WS_EX_NOACTIVATE) != 0 ? 3 : Native.DefWindowProc(h, m, w, l);
     }
 
-    public void Dispose() { _target.Dispose(); Map.Remove(Handle); Native.DestroyWindow(Handle); }
+    public void Dispose() { if (_disposed) return; _disposed = true; _target.Dispose(); Map.Remove(Handle); if (Handle != 0) Native.DestroyWindow(Handle); }
 }

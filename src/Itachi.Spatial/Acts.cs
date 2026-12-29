@@ -26,6 +26,44 @@ public sealed partial class App
     }) { Sounds = _s.Names });
 
     /// <summary>The explainer is going away, so its talk stops too.</summary>
+    void SetGameMode(bool on)
+    {
+        if (_gameMode == on) return;
+        _gameMode = on;
+        if (on)
+        {
+            _eye.DeepClock = null;
+            _s.Stop();
+            try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.BelowNormal; } catch { }
+            try { _thread.Priority = ThreadPriority.Lowest; } catch { }
+            Ui(() =>
+            {
+                try
+                {
+                    _canvas.Hide();
+                    foreach (var t in _touch.Values.ToArray()) t.Hide();
+                }
+                catch (Exception e) { Log.Error("gamemode hide", e); }
+            });
+        }
+        else
+        {
+            try { System.Diagnostics.Process.GetCurrentProcess().PriorityClass = System.Diagnostics.ProcessPriorityClass.Normal; } catch { }
+            try { _thread.Priority = ThreadPriority.AboveNormal; } catch { }
+            Ui(() =>
+            {
+                try
+                {
+                    if (!_unseen) _canvas.Show();
+                    foreach (var t in _touch.Values.ToArray()) t.Show();
+                }
+                catch (Exception e) { Log.Error("gamemode show", e); }
+            });
+            _wake.Set();
+        }
+        Log.Info($"spatial game mode {(on ? "ON (0 FPS, hidden, BelowNormal)" : "OFF (restored, Normal)")}");
+    }
+
     void Unguide() { if (_guiding) { _guiding = false; _cursor = _cursorTo = null; _leaveAt = 0; } if (_online) _ = Send("guide", new { closed = true }); }
 
     string Act(string from, string id)
@@ -49,6 +87,9 @@ public sealed partial class App
             case "speak": Demonstrated(State.Speaking, "Jarvis, what's left to do today?", "Two things. Finish the script first, then film it before the light goes."); break;
             case "work":
                 _preview = true; _levelDemo = false; _speakTill = 0; _cap.To = 0; if (_eye.Deep) { _eye.Relax(); _s.Play("relax"); _eye.Set(State.Thinking); } else if (_eye.State == State.Thinking) _eye.Set(State.Ambient); else { _eye.Set(State.Thinking); _s.Play("activate"); } Home(); break;
+            case "gamemode.on": SetGameMode(true); break;
+            case "gamemode.off": SetGameMode(false); break;
+            case "gamemode.status": return $"gameMode={_gameMode}; priority={System.Diagnostics.Process.GetCurrentProcess().PriorityClass}; canvasVisible={_canvas.Visible}; sharingan={_held}";
             case "eye.original": case "eye.sharingan": _e.Original = id == "eye.original"; break;
             case "deep" when _online: _ = Send("sharingan", new { on = !_held }); break;
             case "deep":
@@ -143,9 +184,16 @@ public sealed partial class App
     static double Cued(double t) { (double C, double E)[] k = [(0, 0), (.55, Cue.Unlock), (.75, Cue.DeepCage[0]), (.93, Cue.DeepCage[1]), (1.10, Cue.DeepCage[2]), (1.22, Cue.Spin), (2.12, Cue.Peak), (2.97, Cue.DeepEnd)]; for (int i = 1; i < k.Length; i++) if (t < k[i].C) return k[i - 1].E + (t - k[i - 1].C) / (k[i].C - k[i - 1].C) * (k[i].E - k[i - 1].E); return Cue.DeepEnd + t - 2.97; }
     void Sharingan(bool on, string? clip, float gain)
     {
-        _preview = _levelDemo = false; _speakTill = 0; _heldAt = _now; _hudSince = _now; if (!on) { _held = false; if (_eye.Deep) { _eye.Relax(); _s.Play("relax"); } Home(); return; }
-        _held = true; _cap.To = 0; _said = _step = ""; if (_eye.Deep) _eye.Relax(); Func<double>? t = null; var own = false; try { own = clip != null && _s.Load("owner.mangekyo", clip); } catch (IOException e) { Log.Error("clip", e); }
-        if (own) { _s.Stop(); var c = _s.Play("owner.mangekyo", Math.Min(2, gain / Math.Max(.05f, _s.Volume))); t = () => Cued(c()); } else t = _s.Play("advanced"); _eye.Deepen(_still ? null : t); Home();
+        _preview = _levelDemo = false; _speakTill = 0; _heldAt = _now; _hudSince = _now;
+        if (!on) { _held = false; if (_eye.Deep) { _eye.Relax(); if (!_gameMode) _s.Play("relax"); } Home(); return; }
+        _held = true; _cap.To = 0; _said = _step = "";
+        if (_gameMode) { _eye.DeepClock = null; return; } // preserve Sharingan state while Game Mode keeps overlay/audio suspended
+        if (_eye.Deep) _eye.Relax();
+        Func<double>? t = null; var own = false;
+        try { own = clip != null && _s.Load("owner.mangekyo", clip); } catch (IOException e) { Log.Error("clip", e); }
+        if (own) { _s.Stop(); var c = _s.Play("owner.mangekyo", Math.Min(2, gain / Math.Max(.05f, _s.Volume))); t = () => Cued(c()); }
+        else t = _s.Play("advanced");
+        _eye.Deepen(_still ? null : t); Home();
     }
     void Pointer()
     {
@@ -191,7 +239,7 @@ public sealed partial class App
                 }
                 if (_step.Length > 0) { _said = ""; _capAge = 0; _cap.To = 1; _capTill = 0; } else if (_said.Length == 0) _cap.To = 0; Home(); break;
             case "task": TaskNow(d.Str("title") ?? "", d.TryGetProperty("items", out var its) ? [.. its.EnumerateArray().Select(x => x.GetString() ?? "")] : [], (int)(d.Num("at") ?? 0), d.Str("state") ?? "working"); break;
-            case "sound": if (!_hidden && Map(d.Str("name")) is { } s) _s.Play(s); break;
+            case "sound": if (!_hidden && !_gameMode && Map(d.Str("name")) is { } s) _s.Play(s); break;
             case "volume": _s.Volume = (float)(d.Num("interface") ?? _s.Volume); _s.Muted = d.Bool("mute") ?? _s.Muted; break;
             case "mood":
             {
@@ -206,6 +254,7 @@ public sealed partial class App
                 _cap.To = 1; _capTill = (float)_now + 9; Home(); break;
             }
             case "hide": _hidden = d.Bool("on") == true; if (_hidden) { if (_typing) Ui(() => CloseLine(true)); CloseAll(); _s.Stop(); } break;
+            case "gamemode": SetGameMode(d.Bool("on") == true); break;
             case "eye": _e.Original = d.Str("kind") == "original"; break;
             case "sharingan": Sharingan(d.Bool("on") == true, d.Str("clip"), (float)(d.Num("gain") ?? .9)); break;
             case "pointer.scroll": _leaveAt = 0; _wheel = d.Bool("down") == true ? 1 : -1; _wheelAge = 0; break;

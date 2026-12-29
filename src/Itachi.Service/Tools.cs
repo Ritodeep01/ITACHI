@@ -292,7 +292,7 @@ public static class Tools
                 var safe = k.Settings.All().Where(kv => !kv.Key.Contains("secret", StringComparison.OrdinalIgnoreCase) && !kv.Key.Contains("token", StringComparison.OrdinalIgnoreCase) && !kv.Key.StartsWith("google.", StringComparison.OrdinalIgnoreCase)).Select(kv => $"{kv.Key} = {kv.Value}");
                 return Task.FromResult(string.Join("\n", safe));
             }),
-            new("settings_set", "Change one of ITACHI's own safe settings when the owner asks directly (e.g. confirm_file_operations [true|false], auto_approve_other_user_commands [true|false], tts_provider [auto|gemini|local], auto_fallback_enabled [true|false], browser.preferred, voice.wake, voice.wake.boost, voice.wake.sure, voice.release, voice.silent, voice.speed, voice.pause, voice.followup, voice.headphones, voice.words, voice.say, eye, startup.sequence, motion.reduced, volume.voice, volume.interface, volume.startup, mute, city, about, address, humour, youtube.favorite, discipline, profile, autonomy). For volume up/down, mute/unmute, or play/pause commands, use the media or volume tool instead. Cannot modify API keys, tokens, private-cloud sharing, or MCP access.", Obj(new { key = S("setting key"), value = S("new value as string") }, "key", "value"), (e, _) =>
+            new("settings_set", "Change one of ITACHI's own safe settings when the owner asks directly (e.g. auto_game_mode [true|false], game_mode.processes [comma-separated exe names], confirm_file_operations [true|false], auto_approve_other_user_commands [true|false], tts_provider [auto|gemini|local], auto_fallback_enabled [true|false], browser.preferred, voice.wake, voice.wake.boost, voice.wake.sure, voice.release, voice.silent, voice.speed, voice.pause, voice.followup, voice.headphones, voice.words, voice.say, eye, startup.sequence, motion.reduced, volume.voice, volume.interface, volume.startup, mute, city, about, address, humour, youtube.favorite, discipline, profile, autonomy). For volume up/down, mute/unmute, or play/pause commands, use the media or volume tool instead. Cannot modify API keys, tokens, private-cloud sharing, or MCP access.", Obj(new { key = S("setting key"), value = S("new value as string") }, "key", "value"), (e, _) =>
             {
                 if (run.Tainted) return Task.FromResult("NOT DONE. Settings can't be changed while reading outside content. Ask the owner to say it directly.");
                 var key = Need(e, "key").Trim();
@@ -307,7 +307,15 @@ public static class Tools
                 if (blocked) return Task.FromResult($"NOT DONE. “{key}” is a protected credential/security setting and must be changed in the Settings window.");
                 k.Settings.Set(key, val, Origin.Owner);
                 if (key == "eye") k.Assistant.Eye(val.Equals("sharingan", StringComparison.OrdinalIgnoreCase));
+                if (key == "auto_game_mode" && !k.Settings.Flag("auto_game_mode", true) && k.GameMode.Active && !k.GameMode.Manual) k.GameMode.Set(false, "auto_game_mode disabled", false);
                 return Task.FromResult($"Saved: {key} = {val}");
+            }),
+            new("game_mode", "Turn ITACHI's low-power Game Mode (Standby) on or off, or check its status. Game Mode pauses overlays/animations (0 FPS), stops background polling, and lowers priority while keeping wake word and media controls active.", Obj(new { action = new { type = "string", @enum = new[] { "on", "off", "status" } } }, "action"), (e, _) =>
+            {
+                var action = (e.Str("action") ?? "status").ToLowerInvariant();
+                if (action == "on") { k.GameMode.Set(true, "tool command", manual: true); return Task.FromResult("Game Mode ON: overlays paused, priority lowered to BelowNormal."); }
+                if (action == "off") { k.GameMode.Set(false, "tool command", manual: true); return Task.FromResult("Game Mode OFF: Normal Mode restored."); }
+                return Task.FromResult(k.GameMode.Active ? $"Game Mode is ON ({k.GameMode.Reason})." : $"Game Mode is OFF (auto_game_mode={(k.Settings.Flag("auto_game_mode", true) ? "true" : "false")}).");
             }),
             new("page_open", "Open a web page in the owner's browser. If it asks for approval, wait for the owner instead of blaming the browser.", Obj(new { url = S("full address") }, "url"), (e, c) => { var u = Need(e, "url"); return Act(run.MayVisit(u) ? "url.open" : "data.share", new { host = u }, $"Open {u}", t => k.Hands.Browse(u, t), c); }),
             new("screen_look", "See inside any open app: its title and a numbered list of every button, link, chat, message, file name, text and field visible now. Use it before pressing, and whenever they ask what is on screen. Name the app whenever they mention one, such as WhatsApp. Look again after scrolling or pressing.", Obj(new { app = S("only if they named another open window") }), async (e, c) =>

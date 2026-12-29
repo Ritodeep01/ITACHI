@@ -146,6 +146,16 @@ public sealed partial class Assistant(Kernel k)
                     ? new(L(g, "That can't be undone, so please approve it on screen or with Ctrl+Alt+Y.", "Yeh undo nahi ho sakta, isliye screen par ya Ctrl+Alt+Y se approve kijiye.", "यह वापस नहीं हो सकता, इसलिए स्क्रीन पर मंज़ूरी दीजिए।")) // a voice can be overheard, recorded or played back
                     : await Decide(one.Id, i.Name == "approve", g);
             }
+            case "gamemode.on":
+                k.GameMode.Set(true, "manual command", manual: true);
+                return Say("Game mode on. Overlays paused and priority lowered.", "Game mode on. Overlays pause aur priority kam kar di.", "गेम मोड चालू। ओवरले रोके गए।");
+            case "gamemode.off":
+                k.GameMode.Set(false, "manual command", manual: true);
+                return Say("Game mode off. Normal mode restored.", "Game mode off. Normal mode wapas aa gaya.", "गेम मोड बंद। नॉर्मल मोड वापस।");
+            case "gamemode.status":
+                return Say(k.GameMode.Active ? $"Game mode is on ({k.GameMode.Reason})." : $"Game mode is off (auto detection is {(k.Settings.Flag("auto_game_mode", true) ? "on" : "off")}).",
+                    k.GameMode.Active ? $"Game mode on hai ({k.GameMode.Reason})." : "Game mode off hai.",
+                    k.GameMode.Active ? "गेम मोड चालू है।" : "गेम मोड बंद है।");
             case "quiet.on":
             {
                 var mode = (i["mode"]?.ToLowerInvariant()) switch { "do not disturb" or "dnd" => Quiet.DoNotDisturb, "privacy" => Quiet.Privacy, "recording" => Quiet.Recording, "meeting" => Quiet.Meeting, "gaming" => Quiet.Gaming, _ => Quiet.Quiet };

@@ -36,6 +36,7 @@ public sealed class Kernel : IDisposable
     public GuardianService Guardian { get; }
     public Briefer Briefer { get; }
     public Attention Attention { get; }
+    public GameMode GameMode { get; }
     public DisciplineKeeper Keeper { get; }
     public Predictor Predictor { get; }
     public Secrets Secrets { get; }
@@ -69,7 +70,7 @@ public sealed class Kernel : IDisposable
     {
         Clock = clock ?? new SystemClock(); Started = Clock.Now; Paths.Data = data; Directory.CreateDirectory(data);
         Db = new(Path.Combine(data, "itachi.db")); Events = new(Db, Clock); Settings = new(Db, Clock); Memory = new(Db, Events, Clock); Work = new(Db, Events, Memory, Clock); Guardian = new(Db, Events, Settings, Clock);
-        Briefer = new(Settings, Db, Clock); Attention = new(Db, Settings, Clock); Keeper = new(Settings, Attention, Clock); Predictor = new(Memory); Secrets = new(Path.Combine(data, "secrets")); Usage = new(Db, Settings, Clock);
+        Briefer = new(Settings, Db, Clock); Attention = new(Db, Settings, Clock); GameMode = new(this); Keeper = new(Settings, Attention, Clock); Predictor = new(Memory); Secrets = new(Path.Combine(data, "secrets")); Usage = new(Db, Settings, Clock);
         if (Settings.Get("models.folder") is { Length: > 0 } models && Directory.Exists(models)) Paths.Models = models; Cloud = new(Settings, Secrets, Usage); Local = new(Settings); Local.Loading += () => { if (Clock.Now < TalkingUntil) Core("step", "Loading the local model"); }; Cortex = new(minds?.Invoke(this) ?? [Local, Cloud], Settings, Usage);
         Pipe = new(Handle); Pipe.Failed += (w, e) => Log.Error("pipe " + w, e); Events.Failed += (w, e) => Log.Error("event " + w, e);
         Hands = new(new PipePointer(Pipe)) { PreferredBrowser = () => Settings.Get("browser.preferred", "") }; Assistant = new(this); Explainer = new(this); Chats = new(this); Workflows = new(this); Reminders = new(this); MoreTools.AddRange(Chats.Tools());
