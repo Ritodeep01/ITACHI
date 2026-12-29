@@ -46,6 +46,7 @@ public static class Tools
         bool AutoSafe(string label, string kind) =>
             !run.Foreign && run.Presses < 20
             && k.Guardian.Mode == Autonomy.Autonomous
+            && k.Settings.Flag("auto_approve_other_user_commands", true)
             && !Onscreen.Grave(label, kind);
         bool Asked(string label, string kind)
         {
@@ -136,7 +137,9 @@ public static class Tools
                 var path = Need(e, "path");
                 var content = Need(e, "content");
                 var append = e.Bool("append") ?? false;
-                return Act("memory.write", new { brain = path, append }, $"{(append ? "Append to" : "Save")} Second Brain note {path}", _ =>
+                var brainFull = Path.GetFullPath(Path.Combine(SecondBrain.Root(k), path.Trim().Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar)));
+                var brainOp = append ? "Edit/append file" : (File.Exists(brainFull) ? "Overwrite file" : "Create file");
+                return Act("files.write", new { brain = brainFull, append }, $"{brainOp}: {brainFull}", _ =>
                 {
                     var res = SecondBrain.Write(k, path, content, append);
                     return Task.FromResult(new Outcome(!res.StartsWith("NOT DONE.", StringComparison.Ordinal), res, !res.StartsWith("NOT DONE.", StringComparison.Ordinal)));
@@ -190,7 +193,9 @@ public static class Tools
                 var path = Need(e, "path");
                 var content = Need(e, "content");
                 var overwrite = e.Bool("overwrite") ?? true;
-                return Act("memory.write", new { workspace = path, overwrite }, $"Write workspace file {path}", _ =>
+                var wsFull = Path.GetFullPath(Path.Combine(Workspace.Root(k), path.Trim().Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar)));
+                var wsOp = File.Exists(wsFull) ? "Overwrite file" : "Create file";
+                return Act("files.write", new { workspace = wsFull, overwrite }, $"{wsOp}: {wsFull}", _ =>
                 {
                     var res = Workspace.Write(k, path, content, overwrite);
                     return Task.FromResult(new Outcome(!res.StartsWith("NOT DONE.", StringComparison.Ordinal), res, !res.StartsWith("NOT DONE.", StringComparison.Ordinal)));
@@ -202,7 +207,8 @@ public static class Tools
                 var path = Need(e, "path");
                 var target = Need(e, "target");
                 var replacement = e.TryGetProperty("replacement", out var rp) ? rp.GetString() ?? "" : throw new ArgumentException("“replacement” is required.");
-                return Act("memory.write", new { workspace = path, edit = true }, $"Edit workspace file {path}", _ =>
+                var wsEditFull = Path.GetFullPath(Path.Combine(Workspace.Root(k), path.Trim().Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar)));
+                return Act("files.write", new { workspace = wsEditFull, edit = true }, $"Edit file: {wsEditFull}", _ =>
                 {
                     var res = Workspace.Edit(k, path, target, replacement);
                     return Task.FromResult(new Outcome(!res.StartsWith("NOT DONE.", StringComparison.Ordinal), res, !res.StartsWith("NOT DONE.", StringComparison.Ordinal)));
@@ -286,7 +292,7 @@ public static class Tools
                 var safe = k.Settings.All().Where(kv => !kv.Key.Contains("secret", StringComparison.OrdinalIgnoreCase) && !kv.Key.Contains("token", StringComparison.OrdinalIgnoreCase) && !kv.Key.StartsWith("google.", StringComparison.OrdinalIgnoreCase)).Select(kv => $"{kv.Key} = {kv.Value}");
                 return Task.FromResult(string.Join("\n", safe));
             }),
-            new("settings_set", "Change one of ITACHI's own safe settings when the owner asks directly (e.g. tts_provider [auto|gemini|local], auto_fallback_enabled [true|false], browser.preferred, voice.wake, voice.wake.boost, voice.wake.sure, voice.release, voice.silent, voice.speed, voice.pause, voice.followup, voice.headphones, voice.words, voice.say, eye, startup.sequence, motion.reduced, volume.voice, volume.interface, volume.startup, mute, city, about, address, humour, youtube.favorite, discipline, profile, autonomy). For volume up/down, mute/unmute, or play/pause commands, use the media or volume tool instead. Cannot modify API keys, tokens, private-cloud sharing, or MCP access.", Obj(new { key = S("setting key"), value = S("new value as string") }, "key", "value"), (e, _) =>
+            new("settings_set", "Change one of ITACHI's own safe settings when the owner asks directly (e.g. confirm_file_operations [true|false], auto_approve_other_user_commands [true|false], tts_provider [auto|gemini|local], auto_fallback_enabled [true|false], browser.preferred, voice.wake, voice.wake.boost, voice.wake.sure, voice.release, voice.silent, voice.speed, voice.pause, voice.followup, voice.headphones, voice.words, voice.say, eye, startup.sequence, motion.reduced, volume.voice, volume.interface, volume.startup, mute, city, about, address, humour, youtube.favorite, discipline, profile, autonomy). For volume up/down, mute/unmute, or play/pause commands, use the media or volume tool instead. Cannot modify API keys, tokens, private-cloud sharing, or MCP access.", Obj(new { key = S("setting key"), value = S("new value as string") }, "key", "value"), (e, _) =>
             {
                 if (run.Tainted) return Task.FromResult("NOT DONE. Settings can't be changed while reading outside content. Ask the owner to say it directly.");
                 var key = Need(e, "key").Trim();

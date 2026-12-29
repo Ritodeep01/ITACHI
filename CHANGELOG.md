@@ -2,6 +2,14 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.15.5, December 2026
+
+- **Two-tier approval policy (`Guardian.cs` / `Tools.cs`):**
+  - **File operations require approval** (`confirm_file_operations = true` by default): `files.write` and `files.delete` (including `workspace_write`, `workspace_edit`, and `brain_write`) always show an Approve/Decline prompt displaying the **exact target file path and action type** (`Create file`, `Overwrite file`, `Edit file`, `Edit/append file`).
+  - **All other direct user commands auto-approve silently** (`auto_approve_other_user_commands = true` by default): browser actions, URL navigation, scrolling, clicking, typing, clipboard shortcuts, app launching, window controls, media/Spotify, self-settings, and mode switching.
+  - Untrusted external content (`Origin.External`, `run.Tainted`), `Confirm`, `OwnerOnly`, and irreversible actions remain strictly gated.
+  - Zero edits to voice/TTS/wake-word/failover code (`v0.15.4` fully intact).
+
 ## 0.15.4, December 2026
 
 - **Automatic zero-cost Gemini → Local TTS failover (`Conversation.cs`):**
