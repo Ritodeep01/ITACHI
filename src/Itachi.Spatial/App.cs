@@ -163,8 +163,8 @@ public sealed partial class App : IDisposable
             await Task.Delay(450); if (_gameMode) continue; n++; var rects = _rects; var ids = _rectIds;
             try
             {
-                if (!_unseen && rects.Length > 0 && rects.Length == ids.Length) { var l = Backdrop.Read(rects, _w, _h); Draw(() => { for (int i = 0; i < ids.Length; i++) if (Of(ids[i]) is { } p) p.Luma = Mo.Sat((l[i] - .18f) / .55f); }); }
-                if (_hud && n % 2 == 0)
+                if (!_unseen && _eye.Hud && rects.Length > 0 && rects.Length == ids.Length) { var l = Backdrop.Read(rects, _w, _h); Draw(() => { for (int i = 0; i < ids.Length; i++) if (Of(ids[i]) is { } p) p.Luma = Mo.Sat((l[i] - .18f) / .55f); }); }
+                if (_hud && _eye.Hud && n % 2 == 0)
                 {
                     v.Fill(_read); if (!_unseen) { var l = Backdrop.Read([(60, 60, _w - 120, _work.Bottom - 120)], _w, _h)[0]; Draw(() => { if (!_pit.Dim) _pit.Luma = Mo.Sat((l - .18f) / .55f); }); } else Draw(() => { });
                 }
@@ -175,20 +175,43 @@ public sealed partial class App : IDisposable
     }
 
     // ---- the loop ----
+    // Target locked 60 FPS while animating: DirectComposition FlipSequential Present(1) can return in ~2 ms
+    // without blocking to VSync, previously spinning at ~490 FPS and burning ~77% GPU.
+    static readonly long FrameTicks = (long)(Stopwatch.Frequency / 60.0);
+
     void Loop()
     {
         var last = Stopwatch.GetTimestamp(); bool slept = true;
         while (!_stop)
         {
-            Volatile.Write(ref _drawBeat, Stopwatch.GetTimestamp()); while (_draw.TryDequeue(out var a)) { try { a(); } catch (Exception e) { Log.Error("event", e); } }
+            var frameStart = Stopwatch.GetTimestamp();
+            Volatile.Write(ref _drawBeat, frameStart); while (_draw.TryDequeue(out var a)) { try { a(); } catch (Exception e) { Log.Error("event", e); } }
             var t = Stopwatch.GetTimestamp(); var gap = (t - last) / (double)Stopwatch.Frequency; last = t; if (!slept && _frames.Count < 60000) _frames.Add(gap * 1000);
-            var dt = slept ? .010f : (float)Math.Min(gap, .05); _now += slept ? gap : dt; // timers follow real time across a rest; motion does not jump
+            var dt = slept ? .016f : (float)Math.Min(gap, .05); _now += slept ? gap : dt; // timers follow real time across a rest; motion does not jump
             var moving = Step(dt);
             if (_gameMode) { slept = true; _wake.WaitOne(1000); continue; }
             if (_hidden) { _e.Begin(); _e.End(1); slept = true; _wake.WaitOne(1000); continue; }
             Picture(); _e.End(1);
             // Nothing is redrawn while nothing changes; the last picture simply stays.
-            if (!moving && _draw.IsEmpty) { slept = true; _wake.WaitOne(_askBy > 0 || _panels.Any(p => p.Until < double.MaxValue) || _capTill > 0 ? 250 : 5000); } else slept = false;
+            if (!moving && _draw.IsEmpty)
+            {
+                slept = true;
+                _wake.WaitOne(_askBy > 0 || _panels.Any(p => p.Until < double.MaxValue) || _capTill > 0 ? 250 : 5000);
+            }
+            else
+            {
+                slept = false;
+                // High-precision pace to 60 FPS for buttery-smooth, consistent frame times without burning GPU.
+                var target = frameStart + FrameTicks;
+                while (!_stop && _draw.IsEmpty)
+                {
+                    var remTicks = target - Stopwatch.GetTimestamp();
+                    if (remTicks <= 0) break;
+                    var remMs = remTicks * 1000.0 / Stopwatch.Frequency;
+                    if (remMs > 2.5) _wake.WaitOne((int)(remMs - 1.5));
+                    else Thread.Yield();
+                }
+            }
         }
     }
 

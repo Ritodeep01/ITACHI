@@ -34,7 +34,7 @@ public sealed class Oculus(Engine e)
         if (_deep >= 0) { _deep = (float)(DeepClock?.Invoke() ?? _deep + dt); if (_deep >= Cue.Peak) Fire("deep"); if (_deep >= Cue.DeepEnd) { _deep = Cue.DeepEnd; DeepClock = null; Fire("set"); } }
         if (_relax >= 0 && (_relax += dt) > Cue.RelaxEnd) _relax = -1;
         var live = State != State.Ambient || Deep && !Parked || Hud; if (!Still && live) { _turn += dt * (Deep ? .16f : .05f + .25f * _work.V); _run += dt * (.35f + .25f * _work.V); }
-        return _boot >= 0 || Changing || _relax >= 0 || live && !Still || live || !(X.Still && Y.Still && R.Still && _pupil.Still && _voice.Still && _ign.Still && _work.Still && _look.Still && _lookY.Still);
+        return _boot >= 0 || Changing || _relax >= 0 || live && !Still || !(X.Still && Y.Still && R.Still && _pupil.Still && _voice.Still && _ign.Still && _work.Still && _look.Still && _lookY.Still);
     }
 
     public (float X, float Y) Gaze => (_look.V * .36f, _lookY.V * .30f); public float Turn => _turn;
