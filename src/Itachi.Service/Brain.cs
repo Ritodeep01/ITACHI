@@ -88,7 +88,8 @@ public sealed class LocalMind(Settings settings) : IMind, IDisposable
     async Task<JsonElement> Chat(JsonArray messages, JsonArray? tools, bool deep, int maxTokens, JsonNode? schema, bool must, CancellationToken c)
     {
         await Ready(c);
-        var body = new JsonObject { ["messages"] = messages.DeepClone(), ["max_tokens"] = maxTokens, ["temperature"] = deep ? .6 : .35, ["top_p"] = .95, ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = deep } };
+        var isPlanning = (tools is { Count: > 0 }) || must || schema != null;
+        var body = new JsonObject { ["messages"] = messages.DeepClone(), ["max_tokens"] = maxTokens, ["temperature"] = isPlanning ? 0.0 : (deep ? .5 : .35), ["top_p"] = isPlanning ? 1.0 : .95, ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = deep } };
         if (tools is { Count: > 0 }) body["tools"] = tools.DeepClone(); if (must) body["tool_choice"] = "required";
         if (schema != null) body["response_format"] = new JsonObject { ["type"] = "json_schema", ["json_schema"] = new JsonObject { ["name"] = "answer", ["strict"] = true, ["schema"] = schema.DeepClone() } };
         using var q = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{_port}/v1/chat/completions") { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") }; q.Headers.Authorization = new("Bearer", _key);

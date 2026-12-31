@@ -64,7 +64,9 @@ public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) :
         for (int i = 0; ; i++)
         {
             bool Has(string o) { lock (_without) return !_without.Contains($"{p.Id}/{model}/{o}"); }
+            var isPlanning = (tools is { Count: > 0 }) || must || schema != null;
             var msgs = (JsonArray)messages.DeepClone(); var body = new JsonObject { ["model"] = model, ["messages"] = msgs, [Has("max_tokens") && p.Id != "openai" ? "max_tokens" : "max_completion_tokens"] = maxTokens + (deep ? 6000 : 1500) };
+            if (Has("temperature")) body["temperature"] = isPlanning ? 0.0 : 0.4;
             if (p.Id != "anthropic" && Has("reasoning_effort")) body["reasoning_effort"] = deep ? "high" : "low"; if (tools is { Count: > 0 }) body["tools"] = tools.DeepClone(); if (must && Has("tool_choice")) body["tool_choice"] = "required";
             if (schema != null)
             {
@@ -77,7 +79,7 @@ public sealed class CloudMind(Settings settings, Secrets secrets, Usage usage) :
                 var d = await r.Content.ReadFromJsonAsync<JsonElement>(c); if (!d.TryGetProperty("choices", out var ch) || ch.ValueKind != JsonValueKind.Array || ch.GetArrayLength() == 0) throw new HttpRequestException($"{p.Name} sent no answer."); var u = d.TryGetProperty("usage", out var x) ? x : default;
                 usage.Add(p.Id, (long)(u.Num("prompt_tokens") ?? 0), (long)(u.Num("completion_tokens") ?? 0)); return d;
             }
-            var why = await r.Content.ReadAsStringAsync(c); var refused = (int)r.StatusCode is 400 or 422 && i < 4 ? new[] { "reasoning_effort", "response_format", "tool_choice", "max_tokens" }.FirstOrDefault(o => body.ContainsKey(o) && (why.Contains(o) || o == "response_format" && why.Contains("schema"))) : null;
+            var why = await r.Content.ReadAsStringAsync(c); var refused = (int)r.StatusCode is 400 or 422 && i < 4 ? new[] { "reasoning_effort", "response_format", "tool_choice", "max_tokens", "temperature" }.FirstOrDefault(o => body.ContainsKey(o) && (why.Contains(o) || o == "response_format" && why.Contains("schema"))) : null;
             if (refused != null) { lock (_without) _without.Add($"{p.Id}/{model}/{refused}"); continue; }
             if ((int)r.StatusCode is 404 or >= 500)
             {

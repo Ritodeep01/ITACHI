@@ -270,39 +270,48 @@ public sealed partial class HandsService(IPointer? pointer = null)
         finally { One.Release(); }
         await Task.Delay(120, c);
 
-        // 4. Press Enter and wait for fresh search results (ignore cached/recent items)
+        // 4. Press Enter and semantically wait for fresh search results via UI Automation (no blind fixed sleep).
         await Keys("enter", window, c);
-        await Task.Delay(isSpotify ? 1600 : 1300, c);
-        if (!play) return new(true, $"Searched {appName} for “{query}”.", true);
+        if (!play) { await Task.Delay(300, c); return new(true, $"Searched {appName} for “{query}”.", true); }
 
-        // 5. Inspect fresh results and ignore "Recent searches" / "Recently played" sections
-        var sight = await Look(window, c, false, false);
         var qWords = query.ToLowerInvariant()
             .Split([' ', '-', '_', ',', '.'], StringSplitOptions.RemoveEmptyEntries)
-            .Where(w => w.Length >= 2 && w is not ("play" or "song" or "songs" or "hit" or "hits" or "all" or "music" or "video"))
+            .Where(w => w.Length >= 2 && w is not ("play" or "song" or "songs" or "hit" or "hits" or "all" or "music" or "video" or "the" or "from" or "album"))
             .ToArray();
-        var skip = new Regex(@"\b(recent searches|recently played|clear recent|search|home|library|back|forward|settings|profile|notifications|sign in|log in|upgrade|premium|install)\b", RegexOptions.IgnoreCase);
+        // Strictly ignore stale history, navigation chrome, and queue/save actions so we never queue behind old tracks.
+        var skip = new Regex(@"\b(recent searches|recently played|clear recent|add to queue|next in queue|play next|remove from queue|go to queue|queue|add to playlist|save to library|remove from library|like|unlike|follow|unfollow|share|more options|search|home|library|back|forward|settings|profile|notifications|sign in|log in|upgrade|premium|install)\b", RegexOptions.IgnoreCase);
         var playBtn = new Regex(@"^play\b", RegexOptions.IgnoreCase);
 
-        // Prefer explicit "Play <matching title>" button first, then top matching result.
-        var playMatch = sight.Things
-            .Where(t => t.Kind == "button" && !string.IsNullOrWhiteSpace(t.Name) && playBtn.IsMatch(t.Name) && !skip.IsMatch(t.Name))
-            .Select(t => (Target: t, Score: qWords.Length == 0 ? 1 : qWords.Count(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase))))
-            .Where(x => x.Score > 0)
-            .OrderByDescending(x => x.Score)
-            .ThenBy(x => x.Target.Y)
-            .Select(x => x.Target)
-            .FirstOrDefault();
+        // Poll UI Automation up to ~4.5s until a matching Play button or fresh search result has actually rendered.
+        Target? bestMatch = null;
+        var waitSw = Stopwatch.StartNew();
+        var maxWaitMs = isSpotify ? 4500 : 3500;
+        while (waitSw.ElapsedMilliseconds < maxWaitMs)
+        {
+            c.ThrowIfCancellationRequested();
+            await Task.Delay(180, c);
+            var sight = await Look(window, c, false, false);
+            var playMatch = sight.Things
+                .Where(t => t.Kind == "button" && !string.IsNullOrWhiteSpace(t.Name) && playBtn.IsMatch(t.Name) && !skip.IsMatch(t.Name))
+                .Select(t => (Target: t, Score: qWords.Length == 0 ? 1 : qWords.Count(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase))))
+                .Where(x => x.Score > 0)
+                .OrderByDescending(x => x.Score)
+                .ThenBy(x => x.Target.Y)
+                .Select(x => x.Target)
+                .FirstOrDefault();
 
-        var bestMatch = playMatch ?? sight.Things
-            .Where(t => !string.IsNullOrWhiteSpace(t.Name) && t.Name.Length >= 2 && !skip.IsMatch(t.Name))
-            .Select(t => (Target: t, Score: qWords.Length == 0 ? 1 : qWords.Count(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase))))
-            .Where(x => x.Score > 0)
-            .OrderByDescending(x => x.Score)
-            .ThenBy(x => x.Target.Kind == "button" ? 0 : x.Target.Kind == "link" ? 1 : 2)
-            .ThenBy(x => x.Target.Y)
-            .Select(x => x.Target)
-            .FirstOrDefault();
+            bestMatch = playMatch ?? sight.Things
+                .Where(t => !string.IsNullOrWhiteSpace(t.Name) && t.Name.Length >= 2 && !skip.IsMatch(t.Name) && t.Kind is "button" or "link" or "listitem")
+                .Select(t => (Target: t, Score: qWords.Length == 0 ? 1 : qWords.Count(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase))))
+                .Where(x => x.Score > 0)
+                .OrderByDescending(x => x.Score)
+                .ThenBy(x => x.Target.Kind == "button" ? 0 : x.Target.Kind == "link" ? 1 : 2)
+                .ThenBy(x => x.Target.Y)
+                .Select(x => x.Target)
+                .FirstOrDefault();
+
+            if (playMatch != null || (bestMatch != null && waitSw.ElapsedMilliseconds >= 900)) break;
+        }
 
         if (bestMatch != null) await Press(bestMatch, c);
 
@@ -326,6 +335,99 @@ public sealed partial class HandsService(IPointer? pointer = null)
 
         // 8. Honest failure — NEVER fake success!
         return new(false, $"I opened {appName} and searched “{query}”, but playback hasn't started yet.", false, new { verified.Reason, verified.NowPlaying, verified.Peak });
+    }
+
+    /// <summary>Counts open browser tab items via UI Automation (returns -1 if unavailable).</summary>
+    public int CountBrowserTabs(nint window)
+    {
+        try
+        {
+            var root = Uia.Auto.ElementFromHandle(window);
+            if (root == null) return -1;
+            var cond = Uia.Auto.CreatePropertyCondition(UIA_PropertyIds.UIA_ControlTypePropertyId, UIA_ControlTypeIds.UIA_TabItemControlTypeId);
+            var tabs = root.FindAll(TreeScope.TreeScope_Descendants, cond);
+            return tabs?.Length ?? -1;
+        }
+        catch { return -1; }
+    }
+
+    /// <summary>
+    /// Deterministically keeps the active browser tab and closes all other tabs using the native tab context menu
+    /// ("Close other tabs"), never closing the active tab or the browser window via blind Ctrl+W loops.
+    /// </summary>
+    public async Task<Outcome> CloseOtherTabs(nint window, CancellationToken c = default)
+    {
+        Guard(window);
+        if (!Browser(window)) return new(false, "That window isn't a browser.");
+        if (!await Desk.Focus(window, c)) return new(false, "I couldn't bring the browser to the front.");
+        var before = CountBrowserTabs(window);
+        if (before == 1) return new(true, "Only one tab is open — nothing else to close.", true);
+
+        IUIAutomationElement? activeTab = null;
+        try
+        {
+            var root = Uia.Auto.ElementFromHandle(window);
+            var cond = Uia.Auto.CreatePropertyCondition(UIA_PropertyIds.UIA_ControlTypePropertyId, UIA_ControlTypeIds.UIA_TabItemControlTypeId);
+            var tabs = root.FindAll(TreeScope.TreeScope_Descendants, cond);
+            if (tabs != null)
+            {
+                for (int i = 0; i < tabs.Length; i++)
+                {
+                    var t = tabs.GetElement(i);
+                    if (t.GetCurrentPattern(UIA_PatternIds.UIA_SelectionItemPatternId) is IUIAutomationSelectionItemPattern sel && sel.CurrentIsSelected != 0)
+                    { activeTab = t; break; }
+                }
+            }
+        }
+        catch { }
+        if (activeTab == null) return new(false, "I couldn't locate the active browser tab to anchor.");
+
+        var rect = activeTab.CurrentBoundingRectangle;
+        int tx = (rect.left + rect.right) / 2, ty = (rect.top + rect.bottom) / 2;
+        var tabName = activeTab.CurrentName ?? "current tab";
+
+        // Right-click the anchored active tab to open its native context menu.
+        Win.SetCursorPos(tx, ty);
+        await Task.Delay(80, c);
+        Win.SendInput(2, [new Win.INPUT { Type = 0, M = new Win.MOUSEINPUT { Flags = 0x0008 } }, new Win.INPUT { Type = 0, M = new Win.MOUSEINPUT { Flags = 0x0010 } }], Marshal.SizeOf<Win.INPUT>());
+
+        // Wait semantically for the "Close other tabs" menu item.
+        IUIAutomationElement? closeOthers = null;
+        var sw = Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < 1800 && closeOthers == null)
+        {
+            await Task.Delay(120, c);
+            try
+            {
+                var root = Uia.Auto.ElementFromHandle(window);
+                var menuCond = Uia.Auto.CreatePropertyCondition(UIA_PropertyIds.UIA_ControlTypePropertyId, UIA_ControlTypeIds.UIA_MenuItemControlTypeId);
+                var items = root.FindAll(TreeScope.TreeScope_Descendants, menuCond);
+                if (items != null)
+                    for (int i = 0; i < items.Length; i++)
+                    {
+                        var it = items.GetElement(i);
+                        var nm = it.CurrentName ?? "";
+                        if (nm.Contains("Close other tabs", StringComparison.OrdinalIgnoreCase) || nm.Contains("Close Other Tabs", StringComparison.OrdinalIgnoreCase))
+                        { closeOthers = it; break; }
+                    }
+            }
+            catch { }
+        }
+        if (closeOthers == null) { await Keys("esc", window, c); return new(false, "Couldn't find 'Close other tabs' in the browser menu.", false); }
+
+        if (closeOthers.GetCurrentPattern(UIA_PatternIds.UIA_InvokePatternId) is IUIAutomationInvokePattern inv) inv.Invoke();
+        else
+        {
+            var mr = closeOthers.CurrentBoundingRectangle;
+            int mx = (mr.left + mr.right) / 2, my = (mr.top + mr.bottom) / 2;
+            Win.SetCursorPos(mx, my);
+            Win.SendInput(2, [new Win.INPUT { Type = 0, M = new Win.MOUSEINPUT { Flags = 0x0002 } }, new Win.INPUT { Type = 0, M = new Win.MOUSEINPUT { Flags = 0x0004 } }], Marshal.SizeOf<Win.INPUT>());
+        }
+
+        await Task.Delay(350, c);
+        var after = CountBrowserTabs(window);
+        if (after == 1) return new(true, $"Kept “{tabName}” and closed the other {Math.Max(1, before - 1)} tabs.", true);
+        return new(after > 0 && after < before, after == 0 ? "Browser closed unexpectedly." : $"Tried closing other tabs in browser (before={before}, after={after}).", after == 1);
     }
 
     public async Task<Outcome> Drag(int x1, int y1, int x2, int y2, nint window = 0, CancellationToken c = default)

@@ -28,7 +28,10 @@ public sealed partial class Assistant(Kernel k)
 
     public async Task<Reply> Ask(string text, string via = "typed", bool speak = true, CancellationToken outer = default)
     {
-        var w = Stopwatch.StartNew(); var lang = Router.Language(text); 
+        var w = Stopwatch.StartNew(); var lang = Router.Language(text);
+        // Clear stale UI sight and human-input pause flags so prior turns never leak into new commands.
+        k.Hands.ClearSight();
+        k.HumanGuard.Reset();
         // What a window fetches for itself was never said by anyone, so it stays out of the conversation the model remembers.
         var said = via != "screen"; if (said) k.Db.Exec("INSERT INTO turns(at,who,text,lang,session) VALUES($now,'owner',$text,$lang,$via)", new { now = k.Clock.Now, text, lang, via });
         // With the explainer open, "next tab" or a tab's name means that window.

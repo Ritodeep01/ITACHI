@@ -541,6 +541,14 @@ public static class Tools
                 }
                 return res;
             }),
+            new("spotify_play", "Deterministic Spotify playback handler: always focuses Spotify, clears search, waits semantically for fresh UI results, clicks the top matching Play button (never Add to queue), and verifies actual track/album playback via GSMTC. Use this instead of raw clicks/shortcuts for any Spotify song/album/artist request.", Obj(new { query = S("exact song, album, or artist query") }, "query"), async (e, c) =>
+            {
+                var query = Need(e, "query");
+                var w = Desk.Find("spotify");
+                if (w == null) { await Act("app.launch", new { app = "spotify" }, "Open Spotify", t => k.Hands.Open("spotify", t), c); for (int i = 0; i < 20 && w == null; i++) { await Task.Delay(200, c); w = Desk.Find("spotify"); } }
+                if (w == null) return "NOT DONE. Could not open Spotify.";
+                return await Act("input.act", new { app = Desk.Name(w), search = query, play = true }, $"Play “{query}” in Spotify", t => k.Hands.SearchAndPlay(w.Handle, query, true, t), c, named: !run.Foreign);
+            }),
             new("app_search_play", "Search and optionally play a fresh song, artist, or item inside a desktop app (like Spotify): focuses search, clears old text (Ctrl+A + Backspace), types the exact query, presses Enter, waits for fresh results, and clicks the top match while ignoring recent history.", Obj(new { app = S("app name, e.g. Spotify"), query = S("exact search query"), play = new { type = "boolean" } }, "app", "query"), async (e, c) =>
             {
                 var appName = Need(e, "app"); var query = Need(e, "query"); var play = e.Bool("play") ?? true;
@@ -556,11 +564,18 @@ public static class Tools
                 var app = f == null ? "" : Desk.Name(f);
                 return await Act("input.act", new { app, drag = $"{x1},{y1}->{x2},{y2}" }, $"Drag in {app}", t => k.Hands.Drag(x1, y1, x2, y2, f?.Handle ?? 0, t), c, named: !run.Foreign && Onscreen.Wanted(run.Recent));
             }),
-            new("window", "Close, minimise, maximise, fullscreen or arrange an open app. To close or switch off an app such as Chrome, use do = close, never minimise it instead. close_tab closes only the browser tab in view. The owner's order is enough: never ask them to confirm.", Obj(new { app = S("its name; leave out for the window in front"), @do = new { type = "string", @enum = new[] { "close", "close_tab", "front", "minimize", "maximize", "fullscreen", "left", "right", "restore" } } }, "do"), (e, c) =>
+            new("window", "Close, minimise, maximise, fullscreen or arrange an open app. To close or switch off an app such as Chrome, use do = close, never minimise it instead. close_tab closes only the browser tab in view (blocked on the last tab). close_other_tabs keeps the active tab and closes all others safely. The owner's order is enough: never ask them to confirm.", Obj(new { app = S("its name; leave out for the window in front"), @do = new { type = "string", @enum = new[] { "close", "close_tab", "close_other_tabs", "front", "minimize", "maximize", "fullscreen", "left", "right", "restore" } } }, "do"), (e, c) =>
             {
                 var w = Where(e); if (w == null || Desk.Own.Contains(w.Pid)) return Task.FromResult("NOT DONE. No such window is open."); var d = Need(e, "do"); var n = Desk.Name(w); var h = w.Handle; var told = Onscreen.Closing(run.Recent);
                 if (d == "close") return Act("window.close", new { app = n }, $"Close {n}", async t => { var ok = await Desk.Close(h, t); return new(true, ok ? $"Closed {n}." : $"I asked {n} to close, but it is still open. It may be asking the owner something, such as whether to save.", ok); }, c, named: told);
-                if (d == "close_tab") return !HandsService.Browser(h) ? Task.FromResult($"NOT DONE. {n} isn't a browser. Use close.") : Act("window.close", new { app = n, tab = true }, $"Close the tab in {n}", t => k.Hands.Keys("ctrl+w", h, t), c, named: told);
+                if (d == "close_other_tabs") return !HandsService.Browser(h) ? Task.FromResult($"NOT DONE. {n} isn't a browser.") : Act("window.manage", new { app = n, op = "close_other_tabs" }, $"Close other tabs in {n}", t => k.Hands.CloseOtherTabs(h, t), c, named: true);
+                if (d == "close_tab")
+                {
+                    if (!HandsService.Browser(h)) return Task.FromResult($"NOT DONE. {n} isn't a browser. Use close.");
+                    var tabCount = k.Hands.CountBrowserTabs(h);
+                    if (tabCount == 1) return Task.FromResult($"Refused to press Ctrl+W on the last remaining tab in {n} so the browser stays open. Say “close {n}” if you want to exit the browser.");
+                    return Act("window.close", new { app = n, tab = true }, $"Close the tab in {n}", t => k.Hands.Keys("ctrl+w", h, t), c, named: told);
+                }
                 return Act("window.manage", new { app = n, op = d }, $"{char.ToUpperInvariant(d[0]) + d[1..]}: {n}", async t => { var ok = d switch { "minimize" => await Desk.Minimize(h, t), "maximize" => await Arrange.Maximize(h, t) && Verify.IsZoomed(h), "fullscreen" => await Arrange.Fullscreen(h, k.Hands, t), "left" or "right" => await Arrange.Half(h, d == "left", t), "restore" => await Desk.Restore(h, t), _ => await Desk.Focus(h, t) }; return new(ok, ok ? "Done." : d == "maximize" ? $"{n} did not maximize." : "The window didn't respond.", ok); }, c, async () => new(await Desk.Restore(h), ""));
             }),
             new("file_find", "Find the owner's files or folders on this PC from the way they describe them: exam papers, invoices, videos, pictures. Use this first for any file. Names needn't be exact, and PDFs are looked into when their names say nothing. Never ask the owner for the exact name: search with their words, then open the best fit with file_open.", Obj(new { name = S("the telling words of their description, in English letters, e.g. 'class 9 paper pattern'"), kind = new { type = "string", @enum = new[] { "pdf", "photo", "video", "audio", "excel", "word", "ppt", "zip", "any" } }, folder = new { type = "string", @enum = new[] { "downloads", "desktop", "documents", "pictures", "videos", "music", "screenshots", "any" } } }, "name"), async (e, c) =>

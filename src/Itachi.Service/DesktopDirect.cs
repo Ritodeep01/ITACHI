@@ -42,6 +42,14 @@ public static class DesktopDirect
         @"^(?:click|tap|press)\s+(?:on\s+|the\s+)?(?<label>.+?)(?:\s+(?:button|link|tab|item))?(?:\s+(?:in|on)\s+(?<app>[A-Za-z0-9 ._+\-]+))?[.!]*$",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    static readonly Regex CloseOtherTabsRx = new(
+        @"^(?:keep (?:only )?this tab(?: and)? )?(?:close|shut) (?:all )?(?:the )?other tabs?(?:\s+(?:in|on)\s+(?<app>brave|chrome|edge|firefox|opera|vivaldi))?[.!]*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    static readonly Regex PlaySpotifyBare = new(
+        @"^play\s+(?<query>(?!it\b|this\b|that\b|the\s+(?:video|music|song|next|previous|last)\b|next\b|previous\b|last\b|again\b|pause\b|resume\b).{2,100}?)[.!]*$",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     static readonly HashSet<string> SafeKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "enter", "esc", "escape", "space", "tab", "backspace", "delete", "home", "end",
@@ -53,6 +61,18 @@ public static class DesktopDirect
         if (!HandsService.InputArmed) return null;
         var text = rawText.Trim();
         if (text.Length < 4 || text.Length > 400) return null;
+
+        // 0. Deterministic safe browser tab management ("keep this tab and close the other tabs").
+        if (CloseOtherTabsRx.Match(text) is { Success: true } mt)
+        {
+            var app = mt.Groups["app"].Value.Trim();
+            var win = string.IsNullOrEmpty(app) ? Desk.All().FirstOrDefault(w => HandsService.Browser(w.Handle)) : ResolveWindow(app);
+            if (win == null || !HandsService.Browser(win.Handle))
+                return new("No browser window is open to manage tabs.", null, lang, "browser.tabs", Ok: false);
+            var n = Desk.Name(win);
+            var res = await a.Act("window.manage", new { app = n, op = "close_other_tabs" }, $"Close other tabs in {n}", text, t => k.Hands.CloseOtherTabs(win.Handle, t), lang, Origin.Owner, named: true, c: c);
+            return res with { Intent = "browser.tabs" };
+        }
 
         // 1. "Open <app> and type[:] <text> [and press enter]"
         if (OpenAndType.Match(text) is { Success: true } m1)
@@ -84,6 +104,14 @@ public static class DesktopDirect
             if (app.Equals("youtube", StringComparison.OrdinalIgnoreCase) && !play) return null;
             if (query.Length == 0) return null;
             return await RunSearchAndPlay(k, a, app, query, play, text, lang, c);
+        }
+
+        // 3b. Bare "play <song/album/artist>" -> deterministic Spotify handler (never lets LLM improvise raw clicks/queue).
+        if (PlaySpotifyBare.Match(text) is { Success: true } m3b)
+        {
+            var q = m3b.Groups["query"].Value.Trim();
+            if (!q.Contains("youtube", StringComparison.OrdinalIgnoreCase) && !q.Contains("video", StringComparison.OrdinalIgnoreCase))
+                return await RunSearchAndPlay(k, a, "spotify", q, true, text, lang, c);
         }
 
         // 4. "Type <text> in/into <app> [and press enter]"
