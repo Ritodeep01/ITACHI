@@ -317,6 +317,13 @@ public static class Tools
                 if (action == "off") { k.GameMode.Set(false, "tool command", manual: true); return Task.FromResult("Game Mode OFF: Normal Mode restored."); }
                 return Task.FromResult(k.GameMode.Active ? $"Game Mode is ON ({k.GameMode.Reason})." : $"Game Mode is OFF (auto_game_mode={(k.Settings.Flag("auto_game_mode", true) ? "true" : "false")}).");
             }),
+            new("visual_watch", "Enable, disable, or check the optional lightweight change-gated screenshot watcher for canvas/non-accessible apps. Captures a tiny 64x36 grayscale diff only when the screen changes, and pauses completely (0 FPS / 0% GPU) during Game Mode.", Obj(new { action = new { type = "string", @enum = new[] { "on", "off", "status" } } }, "action"), (e, _) =>
+            {
+                var action = (e.Str("action") ?? "status").ToLowerInvariant();
+                if (action == "on") { k.VisualWatcher.SetEnabled(true); return Task.FromResult("Visual change-gated watcher ON (automatically pauses in Game Mode)."); }
+                if (action == "off") { k.VisualWatcher.SetEnabled(false); return Task.FromResult("Visual change-gated watcher OFF."); }
+                return Task.FromResult($"Visual watcher enabled={k.VisualWatcher.Enabled}, suspendedByGameMode={k.GameMode.Active}, threshold={k.VisualWatcher.Threshold}%.");
+            }),
             new("page_open", "Open a web page in the owner's browser. If it asks for approval, wait for the owner instead of blaming the browser.", Obj(new { url = S("full address") }, "url"), (e, c) => { var u = Need(e, "url"); return Act(run.MayVisit(u) ? "url.open" : "data.share", new { host = u }, $"Open {u}", t => k.Hands.Browse(u, t), c); }),
             new("screen_look", "See inside any open app: its title and a numbered list of every button, link, chat, message, file name, text and field visible now. Use it before pressing, and whenever they ask what is on screen. Name the app whenever they mention one, such as WhatsApp. Look again after scrolling or pressing.", Obj(new { app = S("only if they named another open window") }), async (e, c) =>
             {

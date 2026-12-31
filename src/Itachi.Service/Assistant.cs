@@ -67,7 +67,9 @@ public sealed partial class Assistant(Kernel k)
     /// <summary>Runs something through the guardian. If it needs approval, the question on screen is bound to this exact action.</summary>
     public async Task<Reply> Act(string capability, object args, string summary, string trigger, Func<CancellationToken, Task<Outcome>> f, string lang, Origin origin = Origin.Owner, bool tainted = false, bool named = false, string? detail = null, Func<Task<Outcome>>? undo = null, CancellationToken c = default)
     {
-        var q = new ActionRequest(capability, args, origin, trigger, summary, tainted, named); var o = await k.Guardian.Run(q, summary, f, cancel: c); if (capability is "input.act" or "app.launch" or "media.pause" or "window.manage" or "window.close" or "file.open" or "url.open") k.ActedAt = k.Clock.Now; if (o.Ok) Did(summary);
+        var isGui = capability is "input.act" or "app.launch" or "media.pause" or "window.manage" or "window.close" or "file.open" or "url.open";
+        if (isGui) k.HumanGuard.MarkSynthetic();
+        var q = new ActionRequest(capability, args, origin, trigger, summary, tainted, named); var o = await k.Guardian.Run(q, summary, f, cancel: c); if (isGui) { k.ActedAt = k.Clock.Now; k.HumanGuard.MarkSynthetic(); } if (o.Ok) Did(summary);
         if (o.Approval is { } id)
         {
             _resume[id] = a => k.Guardian.Run(q, summary, f, a); _lastPending = id; k.Sound("warn");
@@ -98,9 +100,11 @@ public sealed partial class Assistant(Kernel k)
     /// </summary>
     async Task<Reply> Steps(string? name, string[] steps, int done, string lang, CancellationToken c, string[]? all = null)
     {
+        using var _runGuard = k.HumanGuard.BeginRun();
         all ??= steps; var head = name == null ? $"{all.Length} things to do" : Title(name); var items = all.Select(Title).ToArray(); var said = new List<string>(); Scene? shown = null; if (all.Length > 1) k.Core("open");
         for (var n = 0; n < steps.Length; n++)
         {
+            if (k.HumanGuard.CheckHumanInterrupt()) { _left = (name, steps[n..], all); if (all.Length > 1) k.Steps(head, items, n, "stopped"); return new(L(lang, "Paused because you moved the mouse or typed.", "Aapne mouse ya keyboard chalaya, isliye ruk gaya.", "आपने माउस या कीबोर्ड चलाया, इसलिए रुक गया।"), Note("Paused: human input detected.", "quiet", 6), lang, "safety.pause", Ok: false); }
             var at = all.Length - steps.Length + n; if (all.Length > 1) k.Steps(head, items, at); else k.Core("open", steps[n]); Reply r;
             try { c.ThrowIfCancellationRequested(); var i = Router.Read(steps[n]); r = i == null ? new Reply("I no longer understand that step.", Ok: false) : await Fast(i, steps[n], c); c.ThrowIfCancellationRequested(); }
             catch (OperationCanceledException) { _left = (name, steps[n..], all); k.Steps(head, items, at, "stopped"); throw; }

@@ -41,6 +41,8 @@ public sealed class Host : IDisposable
         k.On("sharingan", a => { k.Assistant.Eye(a.Bool("on") != false); return Done; });
         k.On("gamemode", a => { if (a.Bool("on") is { } v) k.GameMode.Set(v, a.Str("reason") ?? "manual command", manual: a.Bool("manual") ?? true); return Task.FromResult<object?>(k.GameMode.Status()); });
         k.On("gamemode.status", _ => Task.FromResult<object?>(k.GameMode.Status()));
+        k.On("safety.status", _ => Task.FromResult<object?>(new { halted = k.Guardian.Halted, keyReleases = KeySafety.ReleaseCount, humanGuard = k.HumanGuard.Status(), visualWatch = k.VisualWatcher.Status() }));
+        k.On("visual.watch", a => { if (a.Bool("on") is { } v) k.VisualWatcher.SetEnabled(v); return Task.FromResult<object?>(k.VisualWatcher.Status()); });
         k.On("stop", _ => { Emergency("a command"); return Done; }); k.On("resume", _ => { k.Guardian.Resume(Origin.Owner); return Done; });
         k.RequestQuit = delayMs =>
         {
@@ -151,12 +153,14 @@ public sealed class Host : IDisposable
         var p = k.Plan(); var b = k.Briefer.Start(p, k.Issues(p), null, null); k.Show(b.Scene); k.Attention.Said(today); if (k.Voice != null) _ = k.Voice.Say(b.Spoken, "en");
     }
 
-    public void Emergency(string how) { k.Guardian.EmergencyStop(how); k.Assistant.Interrupt(); k.Pipe.Broadcast("clear"); k.Pipe.Broadcast("pointer.clear", new { now = true }); k.Pipe.Broadcast("sound", new { name = "dismiss" }); k.Show(new("notice", [new Notice("Everything is stopped. Say or type “resume” when you want me back.", "warn")], null, 12)); }
+    public void Emergency(string how) { KeySafety.ReleaseHeldKeys(); k.Guardian.EmergencyStop(how); k.Assistant.Interrupt(); k.Pipe.Broadcast("clear"); k.Pipe.Broadcast("pointer.clear", new { now = true }); k.Pipe.Broadcast("sound", new { name = "dismiss" }); k.Show(new("notice", [new Notice("Everything is stopped. Say or type “resume” when you want me back.", "warn")], null, 12)); }
 
     public async Task Run(CancellationToken outside = default)
     {
         using var all = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, outside); k.Pipe.Start(); if (Environment.GetEnvironmentVariable("ITACHI_NO_KEYS") == null) _keys = new Hotkeys((0x23, () => Emergency("Ctrl+Alt+End"))); Log.Info($"core ready, pid {Environment.ProcessId}, keys {_keys?.Ready}");
         _ = Every(TimeSpan.FromSeconds(2), () => { k.GameMode.Poll(); return Task.CompletedTask; }, all.Token);
+        _ = Every(TimeSpan.FromSeconds(1), () => { k.VisualWatcher.Poll(); return Task.CompletedTask; }, all.Token);
+        _ = Every(TimeSpan.FromMilliseconds(250), () => { if (k.HumanGuard.Active) k.HumanGuard.CheckHumanInterrupt(); return Task.CompletedTask; }, all.Token);
         _ = Every(TimeSpan.FromSeconds(4), Watch, all.Token); _ = Every(TimeSpan.FromSeconds(45), Think, all.Token); _ = Every(TimeSpan.FromHours(6), Care, all.Token); _ = Every(TimeSpan.FromSeconds(1), k.Reminders.Due, all.Token);
         _ = Every(TimeSpan.FromSeconds(60), () => k.Guardian.Halted || k.GameMode.Active || k.Attention.Mode(k.Presence).Mode is Quiet.Gaming or Quiet.Recording ? Task.CompletedTask : k.Connectors!.SyncAll(false, all.Token), all.Token);
         using var r = outside.Register(() => _quit.TrySetResult()); await _quit.Task; _stop.Cancel(); Log.Info("core stopped");

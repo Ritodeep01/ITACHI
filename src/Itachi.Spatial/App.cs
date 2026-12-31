@@ -29,8 +29,8 @@ public sealed partial class App : IDisposable
     [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern nint GetModuleHandleW(string? lpModuleName);
     [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint period);
     [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint period);
-    const int WH_KEYBOARD_LL = 13, WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105, VK_RCONTROL = 0xA3;
-    LowLevelKeyboardProc? _kbProc; nint _kbHook; bool _rctrlDown, _rctrlTap;
+    const int WH_KEYBOARD_LL = 13, WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105, VK_RCONTROL = 0xA3, VK_ESCAPE = 0x1B, LLKHF_INJECTED = 0x10;
+    LowLevelKeyboardProc? _kbProc; nint _kbHook; bool _rctrlDown, _rctrlTap; long _lastEscMs;
 
     readonly Gpu _gpu = new(); readonly OverlayWindow _hub, _canvas; readonly ConcurrentQueue<Action> _ui = new(), _draw = new(); readonly AutoResetEvent _wake = new(false);
     readonly Thread _thread; readonly PipeClient _core = new(); volatile bool _stop; readonly RECT _work; readonly int _w, _h; readonly bool _live; volatile bool _unseen, _rest;
@@ -81,6 +81,20 @@ public sealed partial class App : IDisposable
         {
             int msg = (int)wParam;
             int vk = Marshal.ReadInt32(lParam);
+            int flags = Marshal.ReadInt32(lParam, 8);
+            bool injected = (flags & LLKHF_INJECTED) != 0;
+            // Double-Esc emergency kill switch: pressing physical Esc twice within 1 second immediately aborts.
+            if (!injected && vk == VK_ESCAPE && msg is WM_KEYDOWN or WM_SYSKEYDOWN)
+            {
+                var nowMs = Environment.TickCount64;
+                if (_lastEscMs > 0 && nowMs - _lastEscMs <= 1000)
+                {
+                    _lastEscMs = 0;
+                    Log.Info("double-Esc emergency stop triggered");
+                    Draw(() => Act("keys", "stop"));
+                }
+                else _lastEscMs = nowMs;
+            }
             if (vk == VK_RCONTROL)
             {
                 if (msg is WM_KEYDOWN or WM_SYSKEYDOWN) { if (!_rctrlDown) { _rctrlDown = true; _rctrlTap = true; } }
