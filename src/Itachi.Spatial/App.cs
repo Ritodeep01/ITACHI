@@ -27,6 +27,8 @@ public sealed partial class App : IDisposable
     [DllImport("user32", SetLastError = true)] static extern bool UnhookWindowsHookEx(nint hhk);
     [DllImport("user32")] static extern nint CallNextHookEx(nint hhk, int nCode, nint wParam, nint lParam);
     [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern nint GetModuleHandleW(string? lpModuleName);
+    [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint period);
+    [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint period);
     const int WH_KEYBOARD_LL = 13, WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105, VK_RCONTROL = 0xA3;
     LowLevelKeyboardProc? _kbProc; nint _kbHook; bool _rctrlDown, _rctrlTap;
 
@@ -175,44 +177,49 @@ public sealed partial class App : IDisposable
     }
 
     // ---- the loop ----
-    // Target locked 60 FPS while animating: DirectComposition FlipSequential Present(1) can return in ~2 ms
-    // without blocking to VSync, previously spinning at ~490 FPS and burning ~77% GPU.
-    static readonly long FrameTicks = (long)(Stopwatch.Frequency / 60.0);
+    // Target locked 90 FPS (11.11 ms) while animating: DirectComposition FlipSequential Present(1) can return
+    // early without blocking to VSync, previously spinning uncapped (~490 FPS / 77% GPU).
+    static readonly long FrameTicks = (long)(Stopwatch.Frequency / 90.0);
 
     void Loop()
     {
-        var last = Stopwatch.GetTimestamp(); bool slept = true;
-        while (!_stop)
+        timeBeginPeriod(1);
+        try
         {
-            var frameStart = Stopwatch.GetTimestamp();
-            Volatile.Write(ref _drawBeat, frameStart); while (_draw.TryDequeue(out var a)) { try { a(); } catch (Exception e) { Log.Error("event", e); } }
-            var t = Stopwatch.GetTimestamp(); var gap = (t - last) / (double)Stopwatch.Frequency; last = t; if (!slept && _frames.Count < 60000) _frames.Add(gap * 1000);
-            var dt = slept ? .016f : (float)Math.Min(gap, .05); _now += slept ? gap : dt; // timers follow real time across a rest; motion does not jump
-            var moving = Step(dt);
-            if (_gameMode) { slept = true; _wake.WaitOne(1000); continue; }
-            if (_hidden) { _e.Begin(); _e.End(1); slept = true; _wake.WaitOne(1000); continue; }
-            Picture(); _e.End(1);
-            // Nothing is redrawn while nothing changes; the last picture simply stays.
-            if (!moving && _draw.IsEmpty)
+            var last = Stopwatch.GetTimestamp(); bool slept = true;
+            while (!_stop)
             {
-                slept = true;
-                _wake.WaitOne(_askBy > 0 || _panels.Any(p => p.Until < double.MaxValue) || _capTill > 0 ? 250 : 5000);
-            }
-            else
-            {
-                slept = false;
-                // High-precision pace to 60 FPS for buttery-smooth, consistent frame times without burning GPU.
-                var target = frameStart + FrameTicks;
-                while (!_stop && _draw.IsEmpty)
+                var frameStart = Stopwatch.GetTimestamp();
+                Volatile.Write(ref _drawBeat, frameStart); while (_draw.TryDequeue(out var a)) { try { a(); } catch (Exception e) { Log.Error("event", e); } }
+                var t = Stopwatch.GetTimestamp(); var gap = (t - last) / (double)Stopwatch.Frequency; last = t; if (!slept && _frames.Count < 60000) _frames.Add(gap * 1000);
+                var dt = slept ? .011f : (float)Math.Min(gap, .05); _now += slept ? gap : dt; // timers follow real time across a rest; motion does not jump
+                var moving = Step(dt);
+                if (_gameMode) { slept = true; _wake.WaitOne(1000); continue; }
+                if (_hidden) { _e.Begin(); _e.End(1); slept = true; _wake.WaitOne(1000); continue; }
+                Picture(); _e.End(1);
+                // Nothing is redrawn while nothing changes; the last picture simply stays.
+                if (!moving && _draw.IsEmpty)
                 {
-                    var remTicks = target - Stopwatch.GetTimestamp();
-                    if (remTicks <= 0) break;
-                    var remMs = remTicks * 1000.0 / Stopwatch.Frequency;
-                    if (remMs > 2.5) _wake.WaitOne((int)(remMs - 1.5));
-                    else Thread.Yield();
+                    slept = true;
+                    _wake.WaitOne(_askBy > 0 || _panels.Any(p => p.Until < double.MaxValue) || _capTill > 0 ? 250 : 5000);
+                }
+                else
+                {
+                    slept = false;
+                    // High-precision pace to 90 FPS with 1 ms timer resolution to eliminate 30 ms frame-time spikes.
+                    var target = frameStart + FrameTicks;
+                    while (!_stop && _draw.IsEmpty)
+                    {
+                        var remTicks = target - Stopwatch.GetTimestamp();
+                        if (remTicks <= 0) break;
+                        var remMs = remTicks * 1000.0 / Stopwatch.Frequency;
+                        if (remMs > 2.2) _wake.WaitOne((int)(remMs - 1.2));
+                        else Thread.Yield();
+                    }
                 }
             }
         }
+        finally { timeEndPeriod(1); }
     }
 
     bool Step(float dt)
