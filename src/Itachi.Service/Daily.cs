@@ -133,8 +133,12 @@ public sealed partial class Assistant
         if (q == null) return await Deep(text, g, c);
         // "Play Valorant" is a game if a program by that name is installed.
         if (!text.Contains("youtube", StringComparison.OrdinalIgnoreCase) && (await Task.Run(HandsService.Apps, c)).Any(a => Match.Score(q, a.Name) >= .9)) return await Act("app.launch", new { app = q }, $"Open {q}", text, x => k.Hands.Open(q, x), g, c: c);
-        // A video that is already on the page in front is pressed there, not searched for again.
-        if (Desk.Working() is { } here && HandsService.Browser(here.Handle) && here.Title.Contains("youtube", StringComparison.OrdinalIgnoreCase) && i["q"] != null && !Regex.IsMatch(text, "youtube|यूट्यूब", RegexOptions.IgnoreCase) && await Press(q, text, g, c, .8, 0, true) is { } there) return there;
+        // A video that is already on the current YouTube tab is clicked IN PLACE — never spawn extra search/play tabs!
+        if (Desk.Working() is { } here && HandsService.Browser(here.Handle) && here.Title.Contains("youtube", StringComparison.OrdinalIgnoreCase) && i["q"] != null)
+        {
+            var inPage = await Act("input.act", new { app = Desk.Name(here), playVisible = q }, $"Play “{q}” in this tab", text, x => k.Hands.PlayVisibleInBrowser(here.Handle, q, x), g, Origin.Owner, named: true, c: c);
+            if (inPage.Ok) return inPage with { Intent = "youtube.inpage" };
+        }
         k.Core("open", $"Looking for {q}"); var was = (await HandsService.Playing())?.Title; var page = "https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(q);
         var o = await Act("url.open", new { host = "youtube.com", q }, $"Find “{q}” on YouTube", text, x => k.Hands.Browse(page, x), g, c: c); if (!o.Ok || o.Approval != null) return o;
         var f = Desk.Front(); if (f == null || !f.Title.Contains("youtube", StringComparison.OrdinalIgnoreCase)) return new(L(g, "The results are open. Tell me which one to press.", "Results khul gaye. Kaunsa chalana hai?", "नतीजे खुल गए हैं। कौन सा चलाना है?"), null, g);

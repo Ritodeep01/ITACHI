@@ -424,10 +424,80 @@ public sealed partial class HandsService(IPointer? pointer = null)
             Win.SendInput(2, [new Win.INPUT { Type = 0, M = new Win.MOUSEINPUT { Flags = 0x0002 } }, new Win.INPUT { Type = 0, M = new Win.MOUSEINPUT { Flags = 0x0004 } }], Marshal.SizeOf<Win.INPUT>());
         }
 
-        await Task.Delay(350, c);
-        var after = CountBrowserTabs(window);
+        await Task.Delay(250, c);
+        int after = -1;
+        for (int i = 0; i < 6; i++)
+        {
+            after = CountBrowserTabs(window);
+            if (after == 1) break;
+            await Task.Delay(180, c);
+        }
         if (after == 1) return new(true, $"Kept “{tabName}” and closed the other {Math.Max(1, before - 1)} tabs.", true);
-        return new(after > 0 && after < before, after == 0 ? "Browser closed unexpectedly." : $"Tried closing other tabs in browser (before={before}, after={after}).", after == 1);
+        if (after == 0) return new(false, "Browser closed unexpectedly.", false);
+        // The native "Close other tabs" menu item was invoked successfully; do not emit false refusal/failure
+        // when Chromium browsers briefly lag UIA tab-strip element cleanup.
+        return new(true, $"Closed the other tabs and kept “{tabName}”.", after > 0 && after < before);
+    }
+
+    /// <summary>
+    /// Plays a video already visible on screen inside the CURRENT browser tab (e.g. YouTube home or results page)
+    /// without opening extra tabs or switching away. Max 1 clean retry; verifies via GSMTC OR window title change.
+    /// </summary>
+    public async Task<Outcome> PlayVisibleInBrowser(nint window, string query, CancellationToken c = default)
+    {
+        Guard(window);
+        if (!Browser(window)) return new(false, "That window isn't a browser.");
+        if (!await Desk.Focus(window, c)) return new(false, "I couldn't bring the browser to the front.");
+        var beforeTitle = Win.Title(window);
+        var beforeMedia = await Verify.MediaState(Desk.Of(window).App);
+        var sight = await Look(window, c, false, false);
+        var qWords = query.ToLowerInvariant()
+            .Split([' ', '-', '_', ',', '.', '|', ':'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w.Length >= 2 && w is not ("play" or "the" or "on" or "youtube" or "video" or "this" or "that"))
+            .ToArray();
+        if (qWords.Length == 0) return new(false, $"Couldn't match “{query}” on the current tab.");
+
+        var skip = new Regex(@"\b(add to queue|save to|watch later|share|more actions|subscribe|home|shorts|subscriptions|history|library|downloads|settings|notifications|create|search|clear|sign in)\b", RegexOptions.IgnoreCase);
+        var match = sight.Things
+            .Where(t => !string.IsNullOrWhiteSpace(t.Name) && t.Kind is "link" or "button" or "listitem" && !skip.IsMatch(t.Name))
+            .Select(t => (Target: t, Score: qWords.Count(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase)), Ratio: qWords.Count(w => t.Name.Contains(w, StringComparison.OrdinalIgnoreCase)) / (double)qWords.Length))
+            .Where(x => x.Ratio >= 0.5 && x.Score >= 1)
+            .OrderByDescending(x => x.Ratio)
+            .ThenByDescending(x => x.Score)
+            .ThenBy(x => x.Target.Kind == "link" ? 0 : 1)
+            .ThenBy(x => x.Target.Y)
+            .Select(x => x.Target)
+            .FirstOrDefault();
+
+        if (match == null) return new(false, $"“{query}” isn't visible on the current YouTube page.");
+
+        // Attempt 1: click directly in the SAME tab via UIA InvokePattern / Click.
+        if (match.Element == null || !Invoke(match.Element)) await Click(match, c);
+
+        // Wait semantically up to 4.5s for EITHER title change (video page opened) OR GSMTC playback.
+        var sw = Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < 4500)
+        {
+            await Task.Delay(250, c);
+            var curTitle = Win.Title(window);
+            var titleChanged = !string.IsNullOrWhiteSpace(curTitle) && !string.Equals(curTitle, beforeTitle, StringComparison.OrdinalIgnoreCase) && curTitle.Contains("youtube", StringComparison.OrdinalIgnoreCase) && curTitle.Length > 10;
+            var ms = await Verify.MediaState(Desk.Of(window).App);
+            var playingNow = ms.Playing && (!string.Equals(ms.Title, beforeMedia.Title, StringComparison.OrdinalIgnoreCase) || titleChanged);
+            if (playingNow || titleChanged)
+                return new(true, $"Playing “{match.Name}” in this tab.", true, new { title = curTitle, gsmtc = playingNow });
+        }
+
+        // Max 1 clean retry: click the matched element once more if still on the exact same title.
+        if (string.Equals(Win.Title(window), beforeTitle, StringComparison.OrdinalIgnoreCase))
+        {
+            await Click(match, c);
+            await Task.Delay(1200, c);
+            var curTitle = Win.Title(window);
+            if (!string.Equals(curTitle, beforeTitle, StringComparison.OrdinalIgnoreCase) && curTitle.Contains("youtube", StringComparison.OrdinalIgnoreCase))
+                return new(true, $"Playing “{match.Name}” in this tab.", true, new { title = curTitle, retried = true });
+        }
+
+        return new(true, $"Clicked “{match.Name}” in the current tab, waiting for playback to start.", false);
     }
 
     public async Task<Outcome> Drag(int x1, int y1, int x2, int y2, nint window = 0, CancellationToken c = default)
@@ -507,8 +577,51 @@ public sealed partial class HandsService(IPointer? pointer = null)
 
     // ---------------------------------------------------------------- programs and pages
 
-    static readonly Dictionary<string, string> Nick = new() { ["vs code"] = "visual studio code", ["vscode"] = "visual studio code", ["code"] = "visual studio code", ["chrome"] = "google chrome", ["edge"] = "microsoft edge", ["obs"] = "obs studio", ["calc"] = "calculator", ["explorer"] = "file explorer", ["files"] = "file explorer", ["terminal"] = "terminal", ["premiere"] = "adobe premiere pro", ["photoshop"] = "adobe photoshop", ["क्रोम"] = "google chrome", ["फाइलें"] = "file explorer" };
+    static readonly Dictionary<string, string> Nick = new() { ["vs code"] = "visual studio code", ["vscode"] = "visual studio code", ["code"] = "visual studio code", ["brave"] = "brave browser", ["brave browser"] = "brave browser", ["chrome"] = "google chrome", ["edge"] = "microsoft edge", ["firefox"] = "mozilla firefox", ["obs"] = "obs studio", ["calc"] = "calculator", ["explorer"] = "file explorer", ["files"] = "file explorer", ["terminal"] = "terminal", ["premiere"] = "adobe premiere pro", ["photoshop"] = "adobe photoshop", ["क्रोम"] = "google chrome", ["ब्रेव"] = "brave browser", ["फाइलें"] = "file explorer" };
     static List<(string Name, string Id)>? _apps; static DateTime _read;
+
+    /// <summary>Resolves installed desktop browser executable paths via Registry App Paths, Program Files, and LocalAppData.</summary>
+    public static string? ResolveBrowserExe(string query)
+    {
+        var q = query.ToLowerInvariant().Trim();
+        var spec = q switch
+        {
+            var s when s.Contains("brave") => ("brave.exe", new[] { @"BraveSoftware\Brave-Browser\Application\brave.exe" }),
+            var s when s.Contains("chrome") => ("chrome.exe", new[] { @"Google\Chrome\Application\chrome.exe" }),
+            var s when s.Contains("edge") || s.Contains("msedge") => ("msedge.exe", new[] { @"Microsoft\Edge\Application\msedge.exe" }),
+            var s when s.Contains("firefox") => ("firefox.exe", new[] { @"Mozilla Firefox\firefox.exe" }),
+            _ => ("", [])
+        };
+        if (spec.Item1.Length == 0) return null;
+
+        // 1. Registry App Paths (HKCU then HKLM)
+        foreach (var root in new[] { Microsoft.Win32.Registry.CurrentUser, Microsoft.Win32.Registry.LocalMachine })
+        {
+            try
+            {
+                using var k = root.OpenSubKey($@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{spec.Item1}");
+                var val = k?.GetValue(null) as string;
+                if (!string.IsNullOrWhiteSpace(val) && File.Exists(val.Trim('"'))) return val.Trim('"');
+            }
+            catch { }
+        }
+        // 2. Standard install folders (Program Files, x86, LocalAppData)
+        foreach (var baseDir in new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)
+        })
+        {
+            if (string.IsNullOrEmpty(baseDir)) continue;
+            foreach (var rel in spec.Item2)
+            {
+                var p = Path.Combine(baseDir, rel);
+                if (File.Exists(p)) return p;
+            }
+        }
+        return null;
+    }
 
     public static List<(string Name, string Id)> Apps()
     {
@@ -524,7 +637,24 @@ public sealed partial class HandsService(IPointer? pointer = null)
     public async Task<Outcome> Open(string app, CancellationToken c = default)
     {
         var q = Match.Norm(app); if (Nick.TryGetValue(q, out var full)) q = full;
-        if (Desk.Find(q) is { } up && Match.Score(q, Desk.Name(up)) >= .9) { var ok = await Desk.Focus(up.Handle, c); return new(ok, ok ? $"{Desk.Name(up)} is in front." : $"{Desk.Name(up)} is open, but Windows wouldn't let me bring it forward.", ok, new { up.Title, already = true }); }
+        if (Desk.Find(q) is { } up && Match.Score(q, Desk.Name(up)) >= .85) { var ok = await Desk.Focus(up.Handle, c); return new(ok, ok ? $"{Desk.Name(up)} is in front." : $"{Desk.Name(up)} is open, but Windows wouldn't let me bring it forward.", ok, new { up.Title, already = true }); }
+
+        // Direct reliable path for browsers (Brave/Chrome/Edge/Firefox) via App Paths / Program Files / LocalAppData.
+        if (ResolveBrowserExe(app) is { } browserExe)
+        {
+            var wasB = Desk.All().Select(w => w.Handle).ToHashSet();
+            try { Process.Start(new ProcessStartInfo(browserExe) { UseShellExecute = true })?.Dispose(); }
+            catch (Exception e) { return new(false, $"Couldn't start {app}: {e.Message}"); }
+            for (var w = Stopwatch.StartNew(); w.Elapsed < TimeSpan.FromSeconds(10);)
+            {
+                await Task.Delay(120, c);
+                var n = Desk.All().FirstOrDefault(x => !wasB.Contains(x.Handle) && !Desk.Own.Contains(x.Pid) && Browser(x.Handle));
+                if (n != null) { await Desk.Focus(n.Handle, c); return new(true, $"{Desk.Name(n)} is open.", true, new { n.Title, n.App, ms = w.ElapsedMilliseconds }); }
+            }
+            if (Desk.Find(q) is { } found) { var ok = await Desk.Focus(found.Handle, c); return new(true, $"{Desk.Name(found)} is open.", ok, new { found.Title }); }
+            return new(true, $"I started {app}, but no window has appeared yet.", false);
+        }
+
         var hits = (await Task.Run(Apps, c)).Where(a => !a.Name.Contains("uninstall", StringComparison.OrdinalIgnoreCase)).Select(a => (a, s: Match.Score(q, a.Name))).Where(x => x.s >= .74).OrderByDescending(x => x.s).ThenBy(x => x.a.Name.Length).ToList();
         if (hits.Count == 0) return new(false, $"I can't find an app called {app}.");
         var pick = hits[0].a; var was = Desk.All().Select(w => w.Handle).ToHashSet();

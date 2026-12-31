@@ -106,10 +106,16 @@ public static class DesktopDirect
             return await RunSearchAndPlay(k, a, app, query, play, text, lang, c);
         }
 
-        // 3b. Bare "play <song/album/artist>" -> deterministic Spotify handler (never lets LLM improvise raw clicks/queue).
+        // 3b. Bare "play <title>" -> if YouTube is already open in front, play visible video in the SAME tab first;
+        // otherwise route deterministically to Spotify (never lets LLM improvise raw clicks or queue).
         if (PlaySpotifyBare.Match(text) is { Success: true } m3b)
         {
             var q = m3b.Groups["query"].Value.Trim();
+            if (Desk.Working() is { } wk && HandsService.Browser(wk.Handle) && wk.Title.Contains("youtube", StringComparison.OrdinalIgnoreCase))
+            {
+                var ytRes = await a.Act("input.act", new { app = Desk.Name(wk), playVisible = q }, $"Play “{q}” in current YouTube tab", text, t => k.Hands.PlayVisibleInBrowser(wk.Handle, q, t), lang, Origin.Owner, named: true, c: c);
+                if (ytRes.Ok) return ytRes with { Intent = "youtube.inpage" };
+            }
             if (!q.Contains("youtube", StringComparison.OrdinalIgnoreCase) && !q.Contains("video", StringComparison.OrdinalIgnoreCase))
                 return await RunSearchAndPlay(k, a, "spotify", q, true, text, lang, c);
         }

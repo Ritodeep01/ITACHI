@@ -17,7 +17,7 @@ namespace Itachi.Service;
 public sealed partial class Assistant(Kernel k)
 {
     readonly Stack<(string What, Func<Task<Outcome>> Do)> _undo = new(); readonly ConcurrentDictionary<string, Func<string, Task<Outcome>>> _resume = new();
-    CancellationTokenSource _run = new(); string _lastPending = "", _via = ""; readonly SemaphoreSlim _turn = new(1);
+    CancellationTokenSource _run = new(); string _lastPending = "", _via = "", _lastFail = ""; DateTimeOffset _lastFailAt; readonly SemaphoreSlim _turn = new(1);
 
     static string L(string lang, string en, string hinglish, string hi) => lang switch { "hi" => hi, "hinglish" => hinglish, _ => en };
     static Scene Note(string t, string tone = "normal", int s = 8) => new("notice", [new Notice(t, tone)], null, s);
@@ -55,7 +55,12 @@ public sealed partial class Assistant(Kernel k)
             k.Mood("idle"); k.TalkingUntil = k.Clock.Now.AddSeconds(Math.Max(45, (r.Scene?.Seconds ?? 8) + 10));
         }
         finally { _turn.Release(); }
-        if (speak && via != "voice" && r.Text.Length > 0 && k.Voice != null && k.Attention.Mode(k.Presence).Mode is Quiet.None or Quiet.Break) _ = k.Voice!.Say(r.Text, lang);
+        if (speak && via != "voice" && r.Text.Length > 0 && k.Voice != null && k.Attention.Mode(k.Presence).Mode is Quiet.None or Quiet.Break)
+        {
+            var isDupFail = !r.Ok && r.Text == _lastFail && (k.Clock.Now - _lastFailAt).TotalSeconds < 10;
+            if (!r.Ok) { _lastFail = r.Text; _lastFailAt = k.Clock.Now; }
+            if (!isDupFail) _ = k.Voice!.Say(r.Text, lang);
+        }
         return r;
     }
 
